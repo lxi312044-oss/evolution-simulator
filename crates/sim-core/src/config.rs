@@ -412,6 +412,11 @@ pub struct CarnivoreSettings {
     pub feeding_stop_fraction: f64,
     pub feeding_resume_fraction: f64,
     pub reproduction_stomach_max_fraction: f64,
+    /// Issue #83 (opt-in): when true the stomach's fullness does not block reproduction; only
+    /// the reserve conditions (nutrients and energy for the offspring plus what the parent
+    /// keeps) apply.
+    #[serde(skip_serializing_if = "is_false")]
+    pub reproduction_ignores_stomach: bool,
     pub hunting_hunger_mode: u8,
     pub hunting_low_reserve_energy: f64,
     pub hunting_forecast_ticks: u32,
@@ -499,6 +504,7 @@ impl Default for CarnivoreSettings {
             feeding_stop_fraction: 0.8,
             feeding_resume_fraction: 0.25,
             reproduction_stomach_max_fraction: 0.25,
+            reproduction_ignores_stomach: false,
             hunting_hunger_mode: 0,
             hunting_low_reserve_energy: 3.0,
             hunting_forecast_ticks: 300,

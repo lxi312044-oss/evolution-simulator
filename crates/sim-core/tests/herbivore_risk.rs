@@ -73,3 +73,19 @@ fn herbivore_risk_settings_are_validated() {
         assert!(World::new(bad).is_err());
     }
 }
+
+/// Issue #83 (opt-in): with `reproduction_ignores_stomach` the stomach never blocks a
+/// carnivore's birth; the flag is absent from the serialized config when off.
+#[test]
+fn reproduction_ignores_stomach_is_opt_in() {
+    let mut c = quarter_standard();
+    c.carnivores.reproduction_ignores_stomach = false;
+    let s = serde_json::to_string(&c).unwrap();
+    assert!(!s.contains("reproduction_ignores_stomach"));
+    c.carnivores.reproduction_ignores_stomach = true;
+    let mut w = World::new(c).unwrap();
+    for _ in 0..10 {
+        w.step(100).unwrap();
+    }
+    assert_eq!(w.carnivore_debug.stomach_reproduction_blocked, 0);
+}

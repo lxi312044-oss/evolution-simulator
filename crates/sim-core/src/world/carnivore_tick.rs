@@ -937,23 +937,24 @@ impl World {
                 } else {
                     true
                 };
-            let stomach_allows_birth = if ready && c.digestion_enabled {
-                let a = &self.carnivores[i];
-                let fullness = (self.resources.energy_balance(a.stomach).unwrap_or(0.)
-                    / c.stomach_capacity_energy)
-                    .max(
-                        self.resources.nutrient_balance(a.stomach).unwrap_or(0.)
-                            / c.stomach_capacity_nutrients,
-                    );
-                if fullness > c.reproduction_stomach_max_fraction {
-                    self.carnivore_debug.stomach_reproduction_blocked += 1;
-                    false
+            let stomach_allows_birth =
+                if ready && c.digestion_enabled && !c.reproduction_ignores_stomach {
+                    let a = &self.carnivores[i];
+                    let fullness = (self.resources.energy_balance(a.stomach).unwrap_or(0.)
+                        / c.stomach_capacity_energy)
+                        .max(
+                            self.resources.nutrient_balance(a.stomach).unwrap_or(0.)
+                                / c.stomach_capacity_nutrients,
+                        );
+                    if fullness > c.reproduction_stomach_max_fraction {
+                        self.carnivore_debug.stomach_reproduction_blocked += 1;
+                        false
+                    } else {
+                        true
+                    }
                 } else {
                     true
-                }
-            } else {
-                true
-            };
+                };
             let sustainable_birth = if ready && c.sustainable_reproduction_enabled {
                 let predators = self.carnivores.len().max(1) as f64;
                 let prey = self.animals.items.len() as f64;
