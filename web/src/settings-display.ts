@@ -172,6 +172,7 @@ carnivores.emergency_digestion_multiplier|緊急消化の倍率|緊急時に消�
 carnivores.feeding_stop_fraction|肉食が摂食を止める満腹割合|消化ON時の停止ラインです。再開割合より大きくします。|p
 carnivores.feeding_resume_fraction|肉食が摂食を再開する満腹割合|消化ON時の再開ラインです。停止割合より小さくします。|p
 carnivores.reproduction_stomach_max_fraction|肉食の繁殖時の胃充足上限|消化ON時、胃の充足割合がこの値を超えると繁殖を止めます。|p
+carnivores.reproduction_ignores_stomach|胃の満ち具合で繁殖を止めない|ONにすると、胃がどれだけ満ちていても、蓄え（子に渡す栄養・エネルギーと親の残り）が足りれば繁殖します。OFFでは「繁殖できる胃の上限」を超えると繁殖しません。|b
 carnivores.hunting_hunger_mode|肉食の空腹時の狩り方|0は例外なし、1は予備E、2は胃E込みの消費予測で狩り再開を判断します。|整数 0〜2
 carnivores.hunting_low_reserve_energy|狩りを再開する低予備E|空腹時の狩り方1で使う予備E閾値です。|n E
 carnivores.hunting_forecast_ticks|狩り判断の消費予測期間|空腹時の狩り方2で何Tick先までの消費を見込むか指定します。|ui Tick
