@@ -1,0 +1,4 @@
+{"name":"carn-diag","check":true,
+ "builds":[{"id":"diet","sha":"","example":"diet_goal"}],
+ "runs":[{"build":"diet","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K0_RK","DE_H20_M15_K50","DE_H20_M15_K50_RK_NL","DE_H20_M15_K50_RK_G1","DE_H20_M15_K0_NL"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]}]}
