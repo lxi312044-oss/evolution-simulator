@@ -16,6 +16,7 @@
 //!   U<n> hunger weight n/100              F<n> keep fleeing until n/100 detection radii
 //!   T<n> remember the danger for n Ticks  P<n> plant danger radius n/100 detection radii
 //! U, F, T and P add `herbivore_risk` with default values when RK did not come first.
+//! Issue #83 diagnosis: NL carnivores do not learn colors; G<n> carnivore learning gain n.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings},
@@ -43,6 +44,10 @@ fn config_for(arm: &str) -> SimulationConfig {
                 c.herbivores.carnivore_offspring_probability = 0.;
             }
             "RK" => c.herbivore_risk = Some(HerbivoreRiskSettings::default()),
+            "NL" => c.animal_toxin.color_learning_enabled = false,
+            t if t.len() > 1 && &t[..1] == "G" && t[1..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.animal_toxin.carnivore_learning_gain = Some(t[1..].parse().unwrap());
+            }
             t if t.len() > 1
                 && t[1..].bytes().all(|b| b.is_ascii_digit())
                 && matches!(&t[..1], "U" | "F" | "T" | "P") =>
@@ -82,6 +87,24 @@ const LOST: [&str; 4] = [
     "carnivore_energy",
 ];
 const RESERVE_BINS: [&str; 3] = ["low", "mid", "high"];
+/// Issue #83 (cumulative): carnivore deaths and hunting.
+const CARNIVORE_LOG: [&str; 15] = [
+    "deaths_starvation",
+    "deaths_age",
+    "deaths_toxin",
+    "death_prey_visible",
+    "death_prey_absent",
+    "death_feeding_paused",
+    "death_age_total",
+    "hunt_attempts",
+    "hunt_positive_energy",
+    "hunt_energy",
+    "target_ticks",
+    "search_ticks",
+    "satiated_ticks",
+    "color_skips",
+    "kills_with_meal",
+];
 const BIRTHS: [&str; 4] = [
     "herbivore_to_herbivore",
     "herbivore_to_carnivore",
@@ -121,6 +144,7 @@ fn header() -> String {
     for k in ["danger_ticks", "pursue_in_danger"] {
         h.extend(RESERVE_BINS.map(|b| format!("risk_{k}_{b}")));
     }
+    h.extend(CARNIVORE_LOG.map(|k| format!("carn_{k}")));
     h.join(",")
 }
 
@@ -172,6 +196,26 @@ fn main() {
             for k in ["danger_ticks", "pursue_in_danger"] {
                 row.extend((0..3).map(|b| r[k][b].to_string()));
             }
+            let cd = &w.carnivore_debug;
+            let t: serde_json::Value =
+                serde_json::from_str(&w.animal_toxin_snapshot_json()).unwrap_or_default();
+            row.extend([
+                cd.carnivore_energy_deaths.to_string(),
+                cd.carnivore_age_deaths.to_string(),
+                t["toxin_deaths"].to_string(),
+                cd.p40_death_prey_visible.to_string(),
+                cd.p40_death_prey_absent.to_string(),
+                cd.p40_death_feeding_paused.to_string(),
+                cd.predator_death_age_total.to_string(),
+                cd.hunt_attempts.to_string(),
+                cd.hunt_positive_energy.to_string(),
+                format!("{:.3}", cd.hunt_energy),
+                cd.predator_target_ticks.to_string(),
+                cd.predator_search_ticks.to_string(),
+                cd.satiated_predator_ticks.to_string(),
+                t["color_skips"].to_string(),
+                cd.kills_with_meal.to_string(),
+            ]);
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
