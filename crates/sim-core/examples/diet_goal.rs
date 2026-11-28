@@ -88,7 +88,7 @@ const LOST: [&str; 4] = [
 ];
 const RESERVE_BINS: [&str; 3] = ["low", "mid", "high"];
 /// Issue #83 (cumulative): carnivore deaths and hunting.
-const CARNIVORE_LOG: [&str; 15] = [
+const CARNIVORE_LOG: [&str; 27] = [
     "deaths_starvation",
     "deaths_age",
     "deaths_toxin",
@@ -104,6 +104,18 @@ const CARNIVORE_LOG: [&str; 15] = [
     "satiated_ticks",
     "color_skips",
     "kills_with_meal",
+    "repro_physical_ready",
+    "repro_cooldown_blocked",
+    "repro_age_blocked",
+    "repro_body_n_blocked",
+    "repro_reserve_n_blocked",
+    "repro_energy_blocked",
+    "repro_capacity_blocked",
+    "repro_food_blocked",
+    "repro_trend_blocked",
+    "repro_stomach_blocked",
+    "repro_all_gates_passed",
+    "starvation_with_stomach_energy",
 ];
 const BIRTHS: [&str; 4] = [
     "herbivore_to_herbivore",
@@ -215,6 +227,18 @@ fn main() {
                 cd.satiated_predator_ticks.to_string(),
                 t["color_skips"].to_string(),
                 cd.kills_with_meal.to_string(),
+                cd.reproduction_physical_ready_ticks.to_string(),
+                cd.reproduction_cooldown_blocked.to_string(),
+                cd.reproduction_age_blocked.to_string(),
+                cd.reproduction_body_n_blocked.to_string(),
+                cd.reproduction_reserve_n_blocked.to_string(),
+                cd.reproduction_energy_blocked.to_string(),
+                cd.reproduction_capacity_blocked.to_string(),
+                cd.reproduction_food_blocked.to_string(),
+                cd.reproduction_trend_blocked.to_string(),
+                cd.stomach_reproduction_blocked.to_string(),
+                cd.reproduction_all_gates_passed_ticks.to_string(),
+                cd.predator_starvation_with_stomach_energy.to_string(),
             ]);
             println!("{}", row.join(","));
         }
