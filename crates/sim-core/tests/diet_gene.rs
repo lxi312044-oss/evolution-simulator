@@ -222,6 +222,8 @@ fn standard_is_the_20261120_standard_plus_issue78_and_issue80() {
         ..Default::default()
     });
     expected.herbivore_risk = Some(sim_core::config::HerbivoreRiskSettings::default());
+    // Issue #83 (this branch).
+    expected.carnivores.reproduction_stomach_max_fraction = 0.75;
     assert_eq!(
         serde_json::to_value(&standard).unwrap(),
         serde_json::to_value(&expected).unwrap()

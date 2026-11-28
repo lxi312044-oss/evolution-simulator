@@ -139,7 +139,7 @@
     "prey_trend_window_ticks": 500,
     "reproduction_cooldown_ticks": 600,
     "reproduction_enabled": true,
-    "reproduction_stomach_max_fraction": 0.25,
+    "reproduction_stomach_max_fraction": 0.75,
     "reproduction_work_energy": 2.0,
     "satiety_enabled": false,
     "satiety_ticks_on_kill": 250,
