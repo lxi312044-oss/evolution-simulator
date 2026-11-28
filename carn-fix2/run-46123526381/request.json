@@ -1,0 +1,3 @@
+{"name":"carn-fix2","check":true,
+ "builds":[{"id":"diet","sha":"","example":"diet_goal"}],
+ "runs":[{"build":"diet","arms":["STD"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]}]}
