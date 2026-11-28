@@ -5,6 +5,9 @@ DIR holds diet_goal CSVs (<arm>_<seed>.csv) with the Issue 83 carn_* columns.
 Reading (fixed 2026-11-29 before the run): the factor whose removal raises mean carnivores
 (10000..30000) the most is the main candidate; >= 2 x the control is "large", < 1.3 x "small".
 Cumulative counts are taken as the difference between Tick 10000 and Tick 30000.
+Round 2 (fixed 2026-11-29): the reproduction gate whose share differs most between the
+control and D3 explains D3's lower births per carnivore. The table is printed only when the
+CSVs have the round 2 columns.
 """
 import os
 import sys
@@ -58,6 +61,22 @@ KEYS = [
 ]
 
 
+REPRO = [
+    "carn_repro_physical_ready",
+    "carn_repro_cooldown_blocked",
+    "carn_repro_age_blocked",
+    "carn_repro_body_n_blocked",
+    "carn_repro_reserve_n_blocked",
+    "carn_repro_energy_blocked",
+    "carn_repro_capacity_blocked",
+    "carn_repro_food_blocked",
+    "carn_repro_trend_blocked",
+    "carn_repro_stomach_blocked",
+    "carn_repro_all_gates_passed",
+    "carn_starvation_with_stomach_energy",
+]
+
+
 def div(a, b):
     return a / b if b else None
 
@@ -108,6 +127,24 @@ def main():
               f"{fmt(div(p['carn_kills_with_meal'], k))} | {fmt(div(p['carn_target_ticks'], ticks))} | "
               f"{fmt(div(p['carn_search_ticks'], ticks))} | {fmt(div(p['carn_satiated_ticks'], ticks))} | "
               f"{fmt(div(p['carn_color_skips'], k), 1)} |")
+
+    first = next(iter(found[control].values()))[0]
+    if REPRO[0] not in first:
+        return
+    print()
+    print("### 繁殖の条件（10000〜30000 Tick、8 seed の合計）")
+    print("肉食の Tick に対する割合：準備ができた・待ち時間中・若すぎ・栄養が足りない（体・蓄え）・エネルギーが足りない・数の上限。"
+          "準備ができた Tick に対する割合：獲物の数の確率・獲物の減少の確率・胃が 25% 超・すべて通った")
+    print("| 条件 | 準備ができた | 待ち時間中 | 若すぎ | 体の栄養 | 蓄えの栄養 | エネルギー | 数の上限 | 獲物の数で止まった | 獲物の減少で止まった | 胃で止まった | すべて通った | 出産 | 胃にエネルギーが残ったままの餓死 |")
+    print("|" + "---|" * 15)
+    for name, arm in arms:
+        p = pooled(found, arm, REPRO + ["carnivore_births", "carn_deaths_starvation"])
+        ticks = p["carn_ticks"]
+        ready = p["carn_repro_physical_ready"]
+        cells = [fmt(div(p[k], ticks), 3) for k in REPRO[:7]]
+        cells += [fmt(div(p[k], ready), 3) for k in REPRO[7:11]]
+        print(f"| {name} | " + " | ".join(cells) + f" | {p['carnivore_births']:.0f} | "
+              f"{fmt(div(p['carn_starvation_with_stomach_energy'], p['carn_deaths_starvation']))} |")
 
 
 if __name__ == "__main__":
