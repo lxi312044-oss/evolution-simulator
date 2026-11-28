@@ -108,7 +108,7 @@
     "emergency_digestion_multiplier": 4.0,
     "emergency_reserve_energy": 2.0,
     "enabled": true,
-    "feeding_resume_fraction": 0.7,
+    "feeding_resume_fraction": 0.2,
     "feeding_stop_fraction": 0.9,
     "food_limited_reproduction_enabled": true,
     "hunting_forecast_ticks": 300,
