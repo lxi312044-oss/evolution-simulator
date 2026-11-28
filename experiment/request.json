@@ -1,0 +1,4 @@
+{"name":"carn-fix1","check":true,
+ "builds":[{"id":"diet","sha":"","example":"diet_goal"},{"id":"newprereq","sha":"","example":"mimicry_prereq"}],
+ "runs":[{"build":"diet","arms":["STD","DE_H20_M15_K50_RK"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]},
+         {"build":"newprereq","arms":["std","B_T03_D01_H50"],"seeds":[90003,90006],"ticks":30000}]}
