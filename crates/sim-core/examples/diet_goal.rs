@@ -4,6 +4,7 @@
 //! An arm is a list of tokens joined by `_` applied to config/stage4-standard-20261120.json
 //! (the standard before the diet value; the current standard is its DE_H20_M15_K50):
 //!   std  no change (carnivores are born from herbivores with probability 0.002)
+//!   STD  replace the config with this branch's config/stage4-standard.json (Issue #83)
 //!   DO   diet value observed only (`diet_gene` with `effects` false, default values)
 //!   DE   diet value decides the body and the feeding gains (`effects` true; the fixed
 //!        herbivore-to-carnivore probability is set to 0)
@@ -34,6 +35,10 @@ fn config_for(arm: &str) -> SimulationConfig {
         };
         match token {
             "std" => {}
+            "STD" => {
+                c = serde_json::from_str(include_str!("../../../config/stage4-standard.json"))
+                    .unwrap()
+            }
             "DO" => c.diet_gene = Some(DietGeneSettings::default()),
             "DE" => {
                 c.diet_gene = Some(DietGeneSettings {
