@@ -13,6 +13,8 @@ mod energy;
 mod foraging;
 mod health;
 mod herbivore_risk;
+#[cfg(test)]
+mod hungry_recheck_test;
 mod mimicry;
 mod plant_color_learning;
 mod species;
@@ -289,6 +291,13 @@ pub struct CarnivoreDebug {
     pub p41_chase_movement_energy: f64,
     pub p41_chase_basal_energy: f64,
     pub p41_death_after_visible_target: u64,
+    /// Issue #83 (opt-in): ticks in which a hungry carnivore targeted prey it refused by color.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub hungry_color_rechecks: u64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 // Observation-only snapshots at explicit phases, independent of ecology/RNG.

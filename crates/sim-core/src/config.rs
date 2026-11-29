@@ -464,6 +464,11 @@ pub struct CarnivoreSettings {
     /// same number of ticks. Zero disables.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub hunt_bout_ticks: u32,
+    /// Issue #83 (opt-in): when the reserve is below this energy and every prey in sight is
+    /// refused by its color, the carnivore targets the nearest prey in sight anyway, for this
+    /// tick only. Learning is unchanged. Zero disables.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hungry_color_recheck_reserve_energy: f64,
 }
 impl Default for CarnivoreSettings {
     fn default() -> Self {
@@ -533,6 +538,7 @@ impl Default for CarnivoreSettings {
             speed_upkeep_slope: 0.,
             color_memory_decay_per_tick: 0.,
             hunt_bout_ticks: 0,
+            hungry_color_recheck_reserve_energy: 0.,
         }
     }
 }
@@ -995,6 +1001,14 @@ impl SimulationConfig {
                 "草食の色記憶の更新設定（herbivores.color_memory_safe_meal_relief と ",
                 "herbivores.color_memory_decay_per_tick）は0から1の範囲で指定してください。",
                 " 使わない場合は0にしてください。"
+            )
+            .into());
+        }
+        if !(0.0..=1000.0).contains(&self.carnivores.hungry_color_recheck_reserve_energy) {
+            return Err(concat!(
+                "空腹の肉食が色で避けた獲物を狙う蓄えのしきい値",
+                "（carnivores.hungry_color_recheck_reserve_energy）は0から1000の範囲で指定してください。",
+                "使わない場合は0にしてください。"
             )
             .into());
         }

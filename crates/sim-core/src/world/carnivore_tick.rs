@@ -228,6 +228,26 @@ impl World {
                     nearest = Some(j);
                 }
             }
+            // Issue #83 (opt-in): a hungry carnivore that refused every prey in sight by color
+            // targets the nearest of them anyway, for this tick only. Prey it would accept still
+            // comes first, so the color choice keeps acting when there is a choice.
+            let hungry_recheck = nearest.is_none()
+                && color_skips > 0
+                && c.hungry_color_recheck_reserve_energy > 0.
+                && reserve_e < c.hungry_color_recheck_reserve_energy;
+            if hungry_recheck {
+                for (j, h) in self.animals.items.iter().enumerate() {
+                    if avoided == Some(h.id) {
+                        continue;
+                    }
+                    let d = (h.x - x).powi(2) + (h.y - y).powi(2);
+                    if d < dist {
+                        dist = d;
+                        nearest = Some(j);
+                    }
+                }
+                self.carnivore_debug.hungry_color_rechecks += 1;
+            }
 
             let opportunity =
                 self.carnivore_opportunity_snapshot(i, nearest, satiated, hunger_override);
@@ -536,11 +556,13 @@ impl World {
                 let h = &self.animals.items[j];
                 if (h.x - nx).powi(2) + (h.y - ny).powi(2) <= c.attack_range * c.attack_range {
                     self.carnivore_debug.prey_in_attack_range += 1;
-                    if !self.carnivore_allows_color(
-                        predator_id,
-                        h.genes.body_color,
-                        self.resources.energy_balance(reserve).unwrap_or(0.),
-                    ) {
+                    if !hungry_recheck
+                        && !self.carnivore_allows_color(
+                            predator_id,
+                            h.genes.body_color,
+                            self.resources.energy_balance(reserve).unwrap_or(0.),
+                        )
+                    {
                         color_skips += 1;
                         last_color_skip = Some(h.id);
                         attack_color_rejected = true;
