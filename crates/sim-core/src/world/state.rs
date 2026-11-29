@@ -46,6 +46,8 @@ pub struct World {
     pub diet: super::DietBook,
     /// Issue #80: flee/pursue observation (observation only, not audited).
     pub risk: super::RiskBook,
+    /// Issue #83: carnivore lineage observation (observation only, not audited).
+    pub lineage: super::LineageBook,
     /// Issue #80 (opt-in): where each herbivore last saw a carnivore; empty unless
     /// `herbivore_risk` is set.
     pub(super) herbivore_danger:
@@ -148,6 +150,7 @@ impl World {
             mimicry: super::MimicryBook::default(),
             diet: super::DietBook::default(),
             risk: super::RiskBook::default(),
+            lineage: super::LineageBook::default(),
             herbivore_danger: Default::default(),
             carnivore_retreats: std::collections::BTreeMap::new(),
             carnivore_hunt_bouts: std::collections::BTreeMap::new(),

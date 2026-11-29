@@ -6,6 +6,7 @@ pub use state::{SpontaneousGermination, World};
 
 mod animal_toxin;
 mod behavior;
+mod carnivore_lineage;
 mod carnivore_tick;
 mod diet;
 mod energy;
@@ -15,6 +16,7 @@ mod herbivore_risk;
 mod mimicry;
 mod plant_color_learning;
 mod species;
+pub use carnivore_lineage::LineageBook;
 pub use diet::DietBook;
 pub use energy::EnergyTrace;
 pub use foraging::{ForagingTrace, ForagingWindow};

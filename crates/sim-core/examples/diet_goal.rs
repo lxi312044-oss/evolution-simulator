@@ -157,6 +157,8 @@ fn header() -> String {
         h.extend(RESERVE_BINS.map(|b| format!("risk_{k}_{b}")));
     }
     h.extend(CARNIVORE_LOG.map(|k| format!("carn_{k}")));
+    h.extend(["lineage_count", "lineage_unknown"].map(String::from));
+    h.extend((0..30).map(|b| format!("lineage_founded_k{b}")));
     h.join(",")
 }
 
@@ -173,6 +175,7 @@ fn main() {
     let every: u64 = a.get(4).map_or(500, |v| v.parse().unwrap());
     let mut w = World::new(c).unwrap();
     w.enable_risk_observation();
+    w.enable_carnivore_lineage_observation();
     println!("{}", header());
     let f = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x:.5}"));
     loop {
@@ -240,6 +243,9 @@ fn main() {
                 cd.reproduction_all_gates_passed_ticks.to_string(),
                 cd.predator_starvation_with_stomach_energy.to_string(),
             ]);
+            let l = w.carnivore_lineage_json();
+            row.extend([l["lineages"].to_string(), l["unknown"].to_string()]);
+            row.extend((0..30).map(|b| l["founded_bins"][b].to_string()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

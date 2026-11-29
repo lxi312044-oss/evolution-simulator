@@ -1646,6 +1646,7 @@ impl World {
                     }
                 }
                 self.species_carnivore_birth(self.carnivores.len() - 1, None, Some(i));
+                self.lineage_carnivore_birth(id, None);
                 self.diet_record_birth(parent_id, false, id, child_diet, true);
                 self.animals.items[i].successful_births += 1;
                 self.carnivore_births += 1;
