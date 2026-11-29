@@ -16,17 +16,21 @@
 //!   P<n> plant-derived toxin moves to carnivores only from a load of n/100 per type
 //!   R<n> carnivores resume hunting at stomach fullness n % (standard 20)
 //! Example: B_T03_D01_H50_NL. Names from Issue #74 (std, B_T03_D01, ...) keep their meaning.
+//! Issue #83: an arm whose first token is CUR starts from config/stage4-standard.json (the
+//! current standard) instead; the other tokens apply on top of it (e.g. CUR_NL).
 use sim_core::{SimulationConfig, World};
 
 fn config_for(arm: &str) -> SimulationConfig {
-    let mut c: SimulationConfig = serde_json::from_str(include_str!(
-        "../../../config/stage4-standard-20261119.json"
-    ))
-    .unwrap();
+    let base = if arm.split('_').next() == Some("CUR") {
+        include_str!("../../../config/stage4-standard.json")
+    } else {
+        include_str!("../../../config/stage4-standard-20261119.json")
+    };
+    let mut c: SimulationConfig = serde_json::from_str(base).unwrap();
     for token in arm.split('_') {
         let a = &mut c.animal_toxin;
         match token {
-            "std" | "B" => {}
+            "std" | "B" | "CUR" => {}
             "T03" => a.carnivore_damage_threshold = Some(0.03),
             "T01" => a.carnivore_damage_threshold = Some(0.01),
             "T00" => a.carnivore_damage_threshold = Some(0.),
