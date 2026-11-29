@@ -20,6 +20,7 @@
 //! current standard) instead; the other tokens apply on top of it (e.g. CUR_NL).
 //!   FG<n> carnivores forget learned color harm at n/10000 per tick (Issue #83, A)
 //!   ST<n> carnivores can reproduce up to stomach fullness n % (Issue #83, C)
+//!   HC<n> hungry carnivores below reserve energy n target prey refused by color (#83, B)
 use sim_core::{SimulationConfig, World};
 
 fn config_for(arm: &str) -> SimulationConfig {
@@ -46,6 +47,9 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "FG" && t[2..].parse::<u32>().is_ok() => {
                 let n: u32 = t[2..].parse().unwrap();
                 c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            t if t.len() > 2 && &t[..2] == "HC" && t[2..].parse::<u32>().is_ok() => {
+                c.carnivores.hungry_color_recheck_reserve_energy = t[2..].parse().unwrap();
             }
             t if t.len() > 2 && &t[..2] == "ST" && t[2..].parse::<u32>().is_ok() => {
                 let n: u32 = t[2..].parse().unwrap();
