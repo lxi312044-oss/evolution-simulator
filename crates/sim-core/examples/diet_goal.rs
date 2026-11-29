@@ -172,8 +172,8 @@ fn header() -> String {
     }
     h.extend(CARNIVORE_LOG.map(|k| format!("carn_{k}")));
     h.extend(["lineage_count", "lineage_unknown"].map(String::from));
-    h.push("carn_hungry_rechecks".into());
     h.extend((0..30).map(|b| format!("lineage_founded_k{b}")));
+    h.push("carn_hungry_rechecks".into());
     h.join(",")
 }
 
