@@ -1,7 +1,7 @@
 """Issue #83: judge the A+C / B+C runs by the six criteria fixed in Issue #83 (2026-11-30).
 
 Usage: python tools/analyze_issue83_fix.py RUN_DIR CONTROL NAME=SPEC [NAME=SPEC ...]
-SPEC is DIET_BUILD/DIET_ARM,MIMICRY_BUILD/MIMICRY_ARM (directories under RUN_DIR), e.g.
+SPEC is DIET_DIR/DIET_ARM,MIMICRY_DIR/MIMICRY_ARM (directories under RUN_DIR), e.g.
   python tools/analyze_issue83_fix.py carn-fix-acbc/run-1 ac/DE_H20_M15_K50_RK,acm/CUR \
       "A1=ac/DE_H20_M15_K50_RK_FG10,acm/CUR_FG10"
 First crash: from the first to the last record in 3000..12000 with herbivores below 0.1 x the
@@ -74,8 +74,8 @@ def seed_values(rows, mrows):
 
 def load(run_dir, spec):
     diet, mim = spec.split(",")
-    db, da = diet.split("/", 1)
-    mb, ma = mim.split("/", 1)
+    db, da = diet.rsplit("/", 1)
+    mb, ma = mim.rsplit("/", 1)
     dfound = d78.runs(os.path.join(run_dir, db))
     mfound = m76.runs(os.path.join(run_dir, mb))
     seeds = sorted(dfound[da])
