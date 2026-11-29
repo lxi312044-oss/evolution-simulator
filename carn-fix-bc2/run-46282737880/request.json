@@ -1,0 +1,4 @@
+{"name":"carn-fix-bc2","check":false,
+ "builds":[{"id":"bc","sha":"d1753b25a1e8391f3c671fa67ecf40242ad81435","example":"diet_goal"}],
+ "runs":[{"build":"bc","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K50_RK_HC6","DE_H20_M15_K50_RK_HC15","DE_H20_M15_K50_RK_HC6_ST75","DE_H20_M15_K50_RK_HC15_ST75"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]}]}
