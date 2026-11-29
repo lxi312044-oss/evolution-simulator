@@ -18,6 +18,8 @@
 //! Example: B_T03_D01_H50_NL. Names from Issue #74 (std, B_T03_D01, ...) keep their meaning.
 //! Issue #83: an arm whose first token is CUR starts from config/stage4-standard.json (the
 //! current standard) instead; the other tokens apply on top of it (e.g. CUR_NL).
+//!   FG<n> carnivores forget learned color harm at n/10000 per tick (Issue #83, A)
+//!   ST<n> carnivores can reproduce up to stomach fullness n % (Issue #83, C)
 use sim_core::{SimulationConfig, World};
 
 fn config_for(arm: &str) -> SimulationConfig {
@@ -41,6 +43,14 @@ fn config_for(arm: &str) -> SimulationConfig {
             "H10" => a.carnivore_hp_damage_per_excess_unit = Some(0.1),
             "H50" => a.carnivore_hp_damage_per_excess_unit = Some(0.5),
             "NL" => a.color_learning_enabled = false,
+            t if t.len() > 2 && &t[..2] == "FG" && t[2..].parse::<u32>().is_ok() => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            t if t.len() > 2 && &t[..2] == "ST" && t[2..].parse::<u32>().is_ok() => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.carnivores.reproduction_stomach_max_fraction = f64::from(n) / 100.;
+            }
             g if g.starts_with('G') && g[1..].parse::<f64>().is_ok() => {
                 a.carnivore_learning_gain = Some(g[1..].parse().unwrap())
             }

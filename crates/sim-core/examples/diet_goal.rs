@@ -17,6 +17,8 @@
 //!   T<n> remember the danger for n Ticks  P<n> plant danger radius n/100 detection radii
 //! U, F, T and P add `herbivore_risk` with default values when RK did not come first.
 //! Issue #83 diagnosis: NL carnivores do not learn colors; G<n> carnivore learning gain n.
+//! Issue #83 fixes: FG<n> carnivores forget learned color harm at n/10000 per tick (A);
+//! ST<n> carnivores can reproduce up to stomach fullness n % (C).
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings},
@@ -45,6 +47,14 @@ fn config_for(arm: &str) -> SimulationConfig {
             }
             "RK" => c.herbivore_risk = Some(HerbivoreRiskSettings::default()),
             "NL" => c.animal_toxin.color_learning_enabled = false,
+            t if t.len() > 2 && &t[..2] == "FG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            t if t.len() > 2 && &t[..2] == "ST" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.carnivores.reproduction_stomach_max_fraction = f64::from(n) / 100.;
+            }
             t if t.len() > 1 && &t[..1] == "G" && t[1..].bytes().all(|b| b.is_ascii_digit()) => {
                 c.animal_toxin.carnivore_learning_gain = Some(t[1..].parse().unwrap());
             }
