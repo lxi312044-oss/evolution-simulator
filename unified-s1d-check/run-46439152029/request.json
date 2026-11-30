@@ -1,0 +1,3 @@
+{"name":"unified-s1d-check","check":true,
+ "builds":[{"id":"u","sha":"66a2181e13e279d49ea55d99fece1f5196dc1df0","example":"diet_goal"}],
+ "runs":[{"build":"u","arms":["DE_H20_M15_K50_RK_UN20_UC5_UO_UD10_UA10_KB60_KN"],"seeds":[90001],"ticks":30000,"extra":["500"]}]}
