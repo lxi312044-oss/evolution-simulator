@@ -3,8 +3,9 @@ use super::*;
 use crate::config::DietGeneSettings;
 use crate::SimulationConfig;
 
-/// One motionless carnivore standing on a plant, no herbivores. World::step checks
-/// conservation every tick, so a run that returns Ok kept N and E balanced.
+/// One slow carnivore (0.01 per tick; speed must be positive) standing on a plant, no
+/// herbivores. World::step checks conservation every tick, so a run that returns Ok kept N
+/// and E balanced.
 fn fixture(gain: f64, toxic_plants: bool) -> World {
     let mut cfg = SimulationConfig {
         seed: 4343,
@@ -17,7 +18,7 @@ fn fixture(gain: f64, toxic_plants: bool) -> World {
     cfg.herbivores.plant_protection_enabled = false;
     cfg.carnivores.enabled = true;
     cfg.carnivores.reproduction_enabled = false;
-    cfg.carnivores.speed = 0.;
+    cfg.carnivores.speed = 0.01;
     cfg.carnivores.movement_strategy = 0;
     cfg.carnivores.satiety_enabled = false;
     cfg.carnivores.digestion_enabled = false;
