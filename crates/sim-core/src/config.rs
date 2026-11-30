@@ -104,6 +104,11 @@ pub struct UnifiedBodySettings {
     /// zero when no plant is in sight). A chase in progress continues.
     #[serde(skip_serializing_if = "is_false")]
     pub optimal_foraging: bool,
+    /// Stage 1c: any living animal of another species (as the species ranking classifies it)
+    /// may be prey, whatever its diet value (`prey_margin` is not used), and animals flee
+    /// from animals of another species that were hunting at the start of the tick.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_other_species: bool,
 }
 
 impl Default for UnifiedBodySettings {
@@ -114,6 +119,7 @@ impl Default for UnifiedBodySettings {
             max_bite_damage: 0.,
             attack_upkeep_per_tick: 0.,
             optimal_foraging: false,
+            prey_other_species: false,
         }
     }
 }

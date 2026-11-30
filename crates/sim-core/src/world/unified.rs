@@ -48,6 +48,10 @@ pub(super) fn diet_level(value: f64) -> usize {
 pub struct UnifiedBook {
     /// Diet value of each animal index at the start of the herbivore update.
     values: Vec<f64>,
+    /// Species and whether it was hunting, per animal index at the start of the update
+    /// (stage 1c).
+    species: Vec<Option<u32>>,
+    hunting: Vec<bool>,
     /// Animal indices by grid cell (positions at the start of the update).
     cells: Vec<Vec<usize>>,
     columns: usize,
@@ -76,8 +80,12 @@ impl World {
         let rows = ((h / CELL).ceil() as usize).max(1);
         let mut cells = vec![Vec::new(); columns * rows];
         let mut values = Vec::with_capacity(self.animals.items.len());
+        let mut species = Vec::with_capacity(self.animals.items.len());
+        let mut hunting = Vec::with_capacity(self.animals.items.len());
         for (i, a) in self.animals.items.iter().enumerate() {
             values.push(self.diet_value(a.id, false).unwrap_or(0.));
+            species.push(self.species.species_of(a.id));
+            hunting.push(self.unified.chasing.contains_key(&a.id));
             cells[cell_of(a.x, a.y, columns, rows)].push(i);
         }
         for left in self.unified.cooldown.values_mut() {
@@ -85,6 +93,8 @@ impl World {
         }
         let book = &mut self.unified;
         book.values = values;
+        book.species = species;
+        book.hunting = hunting;
         book.cells = cells;
         book.columns = columns;
         book.rows = rows;
@@ -118,11 +128,19 @@ impl World {
         x: f32,
         y: f32,
         radius: f32,
-        margin: f64,
+        u: &UnifiedBodySettings,
     ) -> Option<(f32, f32, f32)> {
         let own = *self.unified.values.get(i)?;
+        let b = &self.unified;
         self.unified_near(x, y)
-            .filter(|&j| j != i && self.unified.values[j] >= own + margin)
+            .filter(|&j| {
+                j != i
+                    && if u.prey_other_species {
+                        b.hunting[j] && b.species[j] != b.species[i]
+                    } else {
+                        b.values[j] >= own + u.prey_margin
+                    }
+            })
             .filter_map(|j| {
                 let p = &self.animals.items[j];
                 if p.hp <= 0. {
@@ -152,11 +170,16 @@ impl World {
         let margin = u.prey_margin;
         let own = *self.unified.values.get(i)?;
         let id = self.animals.items[i].id;
+        let other_species = u.prey_other_species;
         let eligible = |w: &World, j: usize| {
             let p = &w.animals.items[j];
             j != i
                 && p.hp > 0.
-                && w.unified.values[j] <= own - margin
+                && if other_species {
+                    w.unified.species[j] != w.unified.species[i]
+                } else {
+                    w.unified.values[j] <= own - margin
+                }
                 && (p.x - x).powi(2) + (p.y - y).powi(2) <= vision * vision
         };
         if let Some(&prey) = self.unified.chasing.get(&id) {

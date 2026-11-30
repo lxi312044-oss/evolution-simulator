@@ -64,6 +64,11 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("UO needs UN<n>").optimal_foraging = true;
             }
+            // Issue #85 stage 1c: SP prey is any animal of another species (needs UN<n>).
+            "SP" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("SP needs UN<n>").prey_other_species = true;
+            }
             t if t.len() > 2
                 && matches!(&t[..2], "UD" | "UA")
                 && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
@@ -178,6 +183,7 @@ fn header() -> String {
     }
     // Issue #85 (cumulative): one-body hunting.
     h.extend(UNIFIED.map(|k| format!("uni_{k}")));
+    h.push("animal_species".into());
     h.join(",")
 }
 
@@ -241,6 +247,14 @@ fn main() {
             row.extend(u.plant_energy_by_level.map(|e| format!("{e:.3}")));
             row.extend(u.meat_energy_by_level.map(|e| format!("{e:.3}")));
             row.push(format!("{:.3}", u.upkeep_energy));
+            // Issue #85 (observation): species with living animals (herbivore body).
+            let species: std::collections::BTreeSet<u32> = w
+                .animals
+                .items
+                .iter()
+                .filter_map(|a| w.species.species_of(a.id))
+                .collect();
+            row.push(species.len().to_string());
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

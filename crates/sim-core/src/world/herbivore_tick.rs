@@ -298,8 +298,7 @@ impl World {
             let mut unified_threatened = false;
             let threat = match &unified {
                 Some(u) if h.predator_evasion_enabled => {
-                    let own =
-                        self.unified_threat(i, x, y, h.predator_detection_radius, u.prey_margin);
+                    let own = self.unified_threat(i, x, y, h.predator_detection_radius, u);
                     unified_threatened = own.is_some();
                     match (threat, own) {
                         (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
