@@ -178,3 +178,34 @@ fn optimal_foraging_hunts_when_meat_pays() {
     assert!(w.unified.debug.hunt_ticks > 0);
     assert!(w.unified.debug.bites > 0);
 }
+
+/// Stage 1c fixture: hunter and prey put in the given species numbers.
+fn fixture_1c(hunter_species: u32, prey_species: u32) -> World {
+    let mut w = fixture_1b(|c| unified_mut(c).prey_other_species = true);
+    let (hunter, prey) = (w.animals.items[0].id, w.animals.items[1].id);
+    w.species.set_member_for_test(hunter, hunter_species);
+    w.species.set_member_for_test(prey, prey_species);
+    w
+}
+
+#[test]
+fn stage_1c_setting_is_not_serialized_when_off() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("prey_other_species"));
+}
+
+#[test]
+fn another_species_may_be_hunted() {
+    let mut w = fixture_1c(0, 1);
+    w.step(30).unwrap();
+    assert!(w.unified.debug.hunt_ticks > 0);
+    assert!(w.unified.debug.bites > 0);
+}
+
+#[test]
+fn the_same_species_is_not_hunted_whatever_the_values() {
+    let mut w = fixture_1c(0, 0);
+    w.step(30).unwrap();
+    assert_eq!(w.unified.debug.hunt_ticks, 0);
+    assert_eq!(w.unified.debug.bites, 0);
+}
