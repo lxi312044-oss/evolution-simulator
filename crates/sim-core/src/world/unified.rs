@@ -30,6 +30,15 @@ pub struct UnifiedDebug {
     pub meat_energy_by_level: [f64; 3],
     /// Energy spent on the upkeep of fangs and muscles (stage 1b).
     pub upkeep_energy: f64,
+    /// Stage 2, by the prey's inherited toxic trait [toxic, non-toxic]: nearest eligible prey
+    /// seen when choosing, of those skipped for their color, and bites.
+    pub prey_seen: [u64; 2],
+    pub prey_refused: [u64; 2],
+    pub bites_by_toxicity: [u64; 2],
+    /// Stage 2: toxin moved to hunters, counterattacks and the energy they cost.
+    pub toxin_dose: f64,
+    pub counterattacks: u64,
+    pub counter_energy: f64,
 }
 
 /// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
@@ -238,16 +247,30 @@ impl World {
             }
             self.unified.chasing.remove(&id);
         }
-        let nearest = self
+        let by_distance = |a: &usize, b: &usize| {
+            let d = |j: usize| {
+                let p = &self.animals.items[j];
+                (p.x - x).powi(2) + (p.y - y).powi(2)
+            };
+            d(*a).total_cmp(&d(*b)).then(a.cmp(b))
+        };
+        let first = self
             .unified_near(x, y)
             .filter(|&j| eligible(self, j))
-            .min_by(|&a, &b| {
-                let d = |j: usize| {
-                    let p = &self.animals.items[j];
-                    (p.x - x).powi(2) + (p.y - y).powi(2)
-                };
-                d(a).total_cmp(&d(b)).then(a.cmp(&b))
-            })?;
+            .min_by(by_distance)?;
+        // Stage 2: the nearest prey whose color the hunter's memory allows.
+        let mut nearest = first;
+        if u.prey_toxins || u.prey_color_learning {
+            let class = self.unified_toxic_class(first);
+            self.unified.debug.prey_seen[class] += 1;
+            if u.prey_color_learning && !self.unified_allows(i, first) {
+                self.unified.debug.prey_refused[class] += 1;
+                nearest = self
+                    .unified_near(x, y)
+                    .filter(|&j| eligible(self, j) && self.unified_allows(i, j))
+                    .min_by(by_distance)?;
+            }
+        }
         if u.optimal_foraging {
             let k = self
                 .config
@@ -290,6 +313,35 @@ impl World {
             .insert(id, self.animals.items[nearest].id);
         self.unified.debug.hunt_ticks += 1;
         Some(nearest)
+    }
+
+    /// Number of living animals with the inherited toxic trait (observation).
+    pub fn toxic_animal_count(&self) -> usize {
+        self.animals
+            .items
+            .iter()
+            .filter(|a| self.herbivore_is_toxic(a.id))
+            .count()
+    }
+
+    /// 0 if animal `j` has the inherited toxic trait, else 1 (stage 2 observation).
+    fn unified_toxic_class(&self, j: usize) -> usize {
+        usize::from(!self.herbivore_is_toxic(self.animals.items[j].id))
+    }
+
+    /// Whether hunter `i`'s color memory allows prey `j` at its current hunger (stage 2).
+    fn unified_allows(&self, i: usize, j: usize) -> bool {
+        let h = &self.config.herbivores;
+        let hunter = &self.animals.items[i];
+        let Some(memory) = self.plant_color_learning.get(&hunter.id) else {
+            return true;
+        };
+        let capacity = f64::from(hunter.genes.adult_max_hp) * h.max_energy_per_hp;
+        let fraction = self.resources.energy_balance(hunter.reserve).unwrap_or(0.) / capacity;
+        memory.allows(
+            super::animal_toxin::visible_color(self.animals.items[j].genes.body_color),
+            fraction,
+        )
     }
 
     /// Pay animal `i`'s upkeep of fangs and muscles for this tick (stage 1b).
@@ -391,19 +443,67 @@ impl World {
         };
         let (bite_n, bite_e) = (c.bite_nutrients, c.bite_energy);
         let (bonus_n, bonus_e) = (c.kill_bonus_nutrients, c.kill_bonus_energy);
-        take(self, bite_n, bite_e)?;
+        let learn = u.prey_color_learning;
+        let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
+        let (eaten, _) = take(self, bite_n, bite_e)?;
+        if u.prey_toxins {
+            let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn);
+            self.unified.debug.toxin_dose += dose;
+        }
         let hunter_id = self.animals.items[i].id;
         self.unified.cooldown.insert(hunter_id, cooldown);
         self.unified.debug.bites += 1;
+        if u.prey_toxins || u.prey_color_learning {
+            let class = self.unified_toxic_class(j);
+            self.unified.debug.bites_by_toxicity[class] += 1;
+        }
         let prey = &mut self.animals.items[j];
         let damage = bite_damage(u, value, prey.defense_active) as f32;
         let before = prey.hp;
         prey.hp = (before - damage).max(0.);
+        let (aggression, prey_hp_max, prey_color) = (
+            prey.genes.aggression,
+            prey.genes.adult_max_hp,
+            prey.genes.body_color,
+        );
         if before > 0. && prey.hp <= 0. {
             self.unified.debug.kills += 1;
             self.unified.chasing.remove(&hunter_id);
             if bonus_n > 0. || bonus_e > 0. {
-                take(self, bonus_n, bonus_e)?;
+                let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
+                let (eaten, _) = take(self, bonus_n, bonus_e)?;
+                if u.prey_toxins {
+                    let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn);
+                    self.unified.debug.toxin_dose += dose;
+                }
+            }
+        }
+        // Stage 2: a strong prey counterattacks (herbivore counterattack settings).
+        let hs = &self.config.herbivores;
+        let strength = f64::from(aggression) * f64::from(prey_hp_max) / 60.;
+        if u.prey_toxins
+            && hs.counterattack_energy > 0.
+            && strength >= hs.counterattack_strength_threshold
+        {
+            let requested = hs.counterattack_energy * strength;
+            let learn_injury = learn && hs.counterattack_learning_enabled && requested > 0.;
+            let injury = requested.min(self.resources.energy_balance(reserve).unwrap_or(0.));
+            if injury > 0. {
+                self.ledger
+                    .dissipate_heat(&mut self.resources, reserve, injury)
+                    .map_err(|e| format!("unified counterattack: {e:?}"))?;
+            }
+            self.unified.debug.counterattacks += 1;
+            self.unified.debug.counter_energy += injury;
+            self.unified.chasing.remove(&hunter_id);
+            if learn_injury {
+                self.plant_color_learning
+                    .entry(hunter_id)
+                    .or_default()
+                    .observe_injury(
+                        super::animal_toxin::visible_color(prey_color),
+                        requested / 60.,
+                    );
             }
         }
         Ok(())
