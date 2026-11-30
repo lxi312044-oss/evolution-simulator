@@ -64,6 +64,11 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("UO needs UN<n>").optimal_foraging = true;
             }
+            // Issue #85 stage 1c: SP prey is any animal of another species (needs UN<n>).
+            "SP" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("SP needs UN<n>").prey_other_species = true;
+            }
             t if t.len() > 2
                 && matches!(&t[..2], "UD" | "UA")
                 && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
