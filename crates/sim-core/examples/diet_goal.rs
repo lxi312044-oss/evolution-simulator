@@ -16,9 +16,11 @@
 //!   U<n> hunger weight n/100              F<n> keep fleeing until n/100 detection radii
 //!   T<n> remember the danger for n Ticks  P<n> plant danger radius n/100 detection radii
 //! U, F, T and P add `herbivore_risk` with default values when RK did not come first.
+//! Issue #85: UN<n> one body (diet_gene.unified, prey margin n/100; sets no initial
+//! carnivores), UC<n> its bite cooldown in Ticks.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
-    config::{DietGeneSettings, HerbivoreRiskSettings},
+    config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
     SimulationConfig, World,
 };
 
@@ -43,6 +45,19 @@ fn config_for(arm: &str) -> SimulationConfig {
                 c.herbivores.carnivore_offspring_probability = 0.;
             }
             "RK" => c.herbivore_risk = Some(HerbivoreRiskSettings::default()),
+            // Issue #85: UN<n> one body with prey margin n/100 (needs DE); UC<n> bite cooldown.
+            t if t.len() > 2 && &t[..2] == "UN" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.initial_population.carnivores = 0;
+                c.diet_gene.as_mut().expect("UN<n> needs DE").unified = Some(UnifiedBodySettings {
+                    prey_margin: f64::from(n) / 100.,
+                    ..Default::default()
+                });
+            }
+            t if t.len() > 2 && &t[..2] == "UC" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("UC<n> needs UN<n>").bite_cooldown_ticks = t[2..].parse().unwrap();
+            }
             t if t.len() > 1
                 && t[1..].bytes().all(|b| b.is_ascii_digit())
                 && matches!(&t[..1], "U" | "F" | "T" | "P") =>
@@ -80,6 +95,15 @@ const LOST: [&str; 4] = [
     "herbivore_energy",
     "carnivore_nutrients",
     "carnivore_energy",
+];
+/// Issue #85 (cumulative): one-body hunting counters.
+const UNIFIED: [&str; 6] = [
+    "hunt_ticks",
+    "bites",
+    "kills",
+    "meat_nutrients",
+    "meat_energy",
+    "threat_ticks",
 ];
 const RESERVE_BINS: [&str; 3] = ["low", "mid", "high"];
 const BIRTHS: [&str; 4] = [
@@ -121,6 +145,8 @@ fn header() -> String {
     for k in ["danger_ticks", "pursue_in_danger"] {
         h.extend(RESERVE_BINS.map(|b| format!("risk_{k}_{b}")));
     }
+    // Issue #85 (cumulative): one-body hunting.
+    h.extend(UNIFIED.map(|k| format!("uni_{k}")));
     h.join(",")
 }
 
@@ -172,6 +198,15 @@ fn main() {
             for k in ["danger_ticks", "pursue_in_danger"] {
                 row.extend((0..3).map(|b| r[k][b].to_string()));
             }
+            let u = &w.unified.debug;
+            row.extend([
+                u.hunt_ticks.to_string(),
+                u.bites.to_string(),
+                u.kills.to_string(),
+                format!("{:.3}", u.meat_nutrients),
+                format!("{:.3}", u.meat_energy),
+                u.threat_ticks.to_string(),
+            ]);
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
