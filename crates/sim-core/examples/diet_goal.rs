@@ -178,6 +178,7 @@ fn header() -> String {
     }
     // Issue #85 (cumulative): one-body hunting.
     h.extend(UNIFIED.map(|k| format!("uni_{k}")));
+    h.push("animal_species".into());
     h.join(",")
 }
 
@@ -241,6 +242,14 @@ fn main() {
             row.extend(u.plant_energy_by_level.map(|e| format!("{e:.3}")));
             row.extend(u.meat_energy_by_level.map(|e| format!("{e:.3}")));
             row.push(format!("{:.3}", u.upkeep_energy));
+            // Issue #85 (observation): species with living animals (herbivore body).
+            let species: std::collections::BTreeSet<u32> = w
+                .animals
+                .items
+                .iter()
+                .filter_map(|a| w.species.species_of(a.id))
+                .collect();
+            row.push(species.len().to_string());
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
