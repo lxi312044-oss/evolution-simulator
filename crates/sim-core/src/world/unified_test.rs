@@ -311,7 +311,7 @@ fn a_bite_moves_the_prey_toxin_to_the_hunter() {
     assert!(w.animals.items[0].lifetime_toxin_dose > 0.);
     let id = w.animals.items[0].id;
     assert!(
-        w.plant_color_learning.get(&id).is_none(),
+        !w.plant_color_learning.contains_key(&id),
         "no memory without learning"
     );
 }
@@ -327,7 +327,7 @@ fn with_learning_the_dose_is_remembered_with_the_prey_color() {
         }
     }
     let id = w.animals.items[0].id;
-    assert!(w.plant_color_learning.get(&id).is_some(), "no memory");
+    assert!(w.plant_color_learning.contains_key(&id), "no memory");
 }
 
 #[test]
