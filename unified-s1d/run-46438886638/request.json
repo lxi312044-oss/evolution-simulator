@@ -1,0 +1,6 @@
+{"name":"unified-s1d","check":true,
+ "builds":[{"id":"u","sha":"690ccd1caa56dab5beade68f9637bd86689bff3a","example":"diet_goal"}],
+ "runs":[{"build":"u","arms":["DE_H20_M15_K50_RK",
+   "DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB20_SG20","DE_H20_M15_K50_RK_UN20_UC5_UO_UD10_UA10_KB60_KN","DE_H20_M15_K50_RK_UN20_UC5_UO_UD10_UA10_KB60_SG20",
+   "DE_H20_M15_K50_RK_UN100_UC5","DE_H20_M15_K75_RK_UN100_UC5"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
