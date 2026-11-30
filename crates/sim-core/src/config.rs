@@ -90,6 +90,20 @@ pub struct DietGeneSettings {
 pub struct UnifiedBodySettings {
     pub prey_margin: f64,
     pub bite_cooldown_ticks: u32,
+    /// Stage 1b: a bite takes this x the hunter's value of HP (half when the prey stands its
+    /// ground). Zero keeps the fixed 5 HP.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub max_bite_damage: f64,
+    /// Stage 1b: every tick an animal spends this x its value of energy (to heat) to keep its
+    /// fangs and muscles. Zero disables.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub attack_upkeep_per_tick: f64,
+    /// Stage 1b: instead of hunting with probability = value, hunt the nearest eligible prey
+    /// only when its expected energy per tick (value^k x (bites x bite energy + kill meal) /
+    /// (approach + bites x cooldown)) beats grazing ((1 - value)^k x plant energy per tick,
+    /// zero when no plant is in sight). A chase in progress continues.
+    #[serde(skip_serializing_if = "is_false")]
+    pub optimal_foraging: bool,
 }
 
 impl Default for UnifiedBodySettings {
@@ -97,6 +111,9 @@ impl Default for UnifiedBodySettings {
         Self {
             prey_margin: 0.3,
             bite_cooldown_ticks: 20,
+            max_bite_damage: 0.,
+            attack_upkeep_per_tick: 0.,
+            optimal_foraging: false,
         }
     }
 }
@@ -1228,11 +1245,14 @@ impl SimulationConfig {
                     || !(0.0..=1.0).contains(&u.prey_margin)
                     || u.prey_margin <= 0.
                     || u.bite_cooldown_ticks == 0
+                    || !(0.0..=100.0).contains(&u.max_bite_damage)
+                    || !(0.0..=1.0).contains(&u.attack_upkeep_per_tick)
                 {
                     return Err(concat!(
                         "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
                         "肉食の初期配置を0にして使ってください。獲物との食性の値の差（prey_margin）は",
-                        "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上で指定してください。"
+                        "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上、最大の傷は0〜100、",
+                        "牙のコストは0〜1で指定してください。"
                     )
                     .into());
                 }

@@ -178,6 +178,10 @@ impl World {
                     "basal",None,serde_json::json!({"requested_e":basal,"paid_e":basal.min(current),"reserve_before":current}));
             }
             self.diagnostics.herbivore_basal_e += basal.min(current);
+            // Issue #85 (opt-in, stage 1b): upkeep of fangs and muscles.
+            if let Some(u) = &unified {
+                self.unified_upkeep(i, u)?;
+            }
             self.diagnostics.phase21_basal_e_requested += basal;
             self.diagnostics.phase21_basal_e_unpaid += (basal - current).max(0.);
             // Vision is strictly local: the grid only returns plants inside the gene-defined radius.
@@ -456,7 +460,7 @@ impl World {
             let may_hunt = !h.satiety_enabled || self.animals.items[i].feeding_active;
             let hunt = match &unified {
                 Some(u) if may_hunt && !matches!(action, Action::Flee | Action::StandGround) => {
-                    self.unified_choose_prey(i, x, y, vision, u.prey_margin)
+                    self.unified_choose_prey(i, x, y, vision, speed, target.is_some(), u)
                 }
                 _ => None,
             };
@@ -587,7 +591,7 @@ impl World {
             }
             self.animals.items[i].target = plant_id;
             if let (Some(j), Some(u)) = (hunt, &unified) {
-                self.unified_bite(i, j, u.bite_cooldown_ticks)?;
+                self.unified_bite(i, j, u)?;
             }
             self.animals.items[i].age = self.animals.items[i].age.saturating_add(1);
             self.animals.items[i].reproduction_cooldown = self.animals.items[i]
@@ -835,6 +839,12 @@ impl World {
                         self.resources
                             .transfer_energy(pres, ares, gained)
                             .map_err(|e| format!("feeding energy: {e:?}"))?;
+                    }
+                    // Issue #85 (observation): plant energy by diet level.
+                    if unified.is_some() {
+                        let v = self.unified_value(i);
+                        self.unified.debug.plant_energy_by_level[super::unified::diet_level(v)] +=
+                            gained;
                     }
                     self.record_energy(
                         self.animals.items[i].id,

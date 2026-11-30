@@ -84,3 +84,93 @@ fn unified_needs_effects_and_no_initial_carnivores() {
     cfg = config(0.3);
     assert!(cfg.validate().is_ok());
 }
+
+/// Stage 1b fixture: as `fixture`, with a plant on the hunter and stage 1b settings.
+fn fixture_1b(set: impl Fn(&mut SimulationConfig)) -> World {
+    let mut cfg = config(0.3);
+    cfg.herbivores.plant_protection_enabled = false;
+    set(&mut cfg);
+    let mut w = World::new(cfg).unwrap();
+    let (hunter, prey) = (w.animals.items[0].id, w.animals.items[1].id);
+    w.diet_set_value(hunter, 0.95);
+    w.diet_set_value(prey, 0.05);
+    w.animals.items[0].genes.speed = 4.;
+    w.animals.items[1].genes.speed = 0.01;
+    let (x, y) = (w.animals.items[1].x, w.animals.items[1].y);
+    let width = w.config.world.width;
+    let hx = if x + 3. <= width { x + 3. } else { x - 3. };
+    w.animals.items[0].x = hx;
+    w.animals.items[0].y = y;
+    w.plants.items[0].x = hx;
+    w.plants.items[0].y = y;
+    w
+}
+
+fn unified_mut(cfg: &mut SimulationConfig) -> &mut UnifiedBodySettings {
+    cfg.diet_gene.as_mut().unwrap().unified.as_mut().unwrap()
+}
+
+#[test]
+fn stage_1b_settings_are_not_serialized_when_off() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    for key in [
+        "max_bite_damage",
+        "attack_upkeep_per_tick",
+        "optimal_foraging",
+    ] {
+        assert!(!text.contains(key), "{key}");
+    }
+}
+
+#[test]
+fn bite_damage_scales_with_the_value() {
+    let mut w = fixture_1b(|c| unified_mut(c).max_bite_damage = 10.);
+    let mut before = w.animals.items[1].hp;
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+        before = w.animals.items[1].hp;
+    }
+    assert_eq!(w.unified.debug.bites, 1);
+    let taken = before - w.animals.items[1].hp;
+    // 9.5 HP, or 4.75 against a prey standing its ground (other HP changes are small).
+    assert!(
+        (taken - 9.5).abs() < 0.5 || (taken - 4.75).abs() < 0.5,
+        "took {taken} HP"
+    );
+}
+
+#[test]
+fn upkeep_is_paid_by_the_value() {
+    let mut w = fixture_1b(|c| unified_mut(c).attack_upkeep_per_tick = 0.5);
+    w.step(3).unwrap();
+    let paid = w.unified.debug.upkeep_energy;
+    // Hunter 0.95 and prey 0.05 pay up to 0.5 x 1.0 per tick together.
+    assert!(paid > 0. && paid <= 3. * 0.5 + 1e-9, "paid {paid}");
+}
+
+#[test]
+fn optimal_foraging_grazes_when_meat_does_not_pay() {
+    let mut w = fixture_1b(|c| {
+        unified_mut(c).optimal_foraging = true;
+        c.carnivores.bite_energy = 0.0001;
+        c.carnivores.kill_bonus_energy = 0.;
+    });
+    w.step(20).unwrap();
+    assert_eq!(w.unified.debug.hunt_ticks, 0);
+}
+
+#[test]
+fn optimal_foraging_hunts_when_meat_pays() {
+    let mut w = fixture_1b(|c| {
+        let u = unified_mut(c);
+        u.optimal_foraging = true;
+        u.max_bite_damage = 100.;
+        c.carnivores.bite_energy = 50.;
+    });
+    w.step(20).unwrap();
+    assert!(w.unified.debug.hunt_ticks > 0);
+    assert!(w.unified.debug.bites > 0);
+}
