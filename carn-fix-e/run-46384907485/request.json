@@ -1,0 +1,7 @@
+{"name":"carn-fix-e","check":true,
+ "builds":[{"id":"e","sha":"d831d7b87f246fd314d3bbd85365a4311c3252fd","example":"diet_goal"},
+           {"id":"em","sha":"d831d7b87f246fd314d3bbd85365a4311c3252fd","example":"mimicry_goal"}],
+ "runs":[{"build":"e","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K50_RK_OM10","DE_H20_M15_K50_RK_OM30","DE_H20_M15_K50_RK_FG40_OM10","DE_H20_M15_K50_RK_FG40_OM30"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]},
+         {"build":"em","arms":["CUR","CUR_OM10","CUR_OM30","CUR_FG40_OM10","CUR_FG40_OM30"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]}]}
