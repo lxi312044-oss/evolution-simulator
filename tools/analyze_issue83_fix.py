@@ -168,6 +168,37 @@ def main():
               f"{fmt(div(p['carn_repro_stomach_blocked'], p['carn_repro_physical_ready']), 3)} | "
               f"{' / '.join(fmt(a) for a in avoid)} |")
 
+    print()
+    print("### 最初の絶滅期の間（始まりから終わりの 1000 Tick 後まで、8 seed の合計。率は肉食 1 体 1000 Tick あたり）")
+    print("| 条件 | 始まりの肉食（平均） | 草食の最小（平均） | 肉食の死 | うち餓死 | 死んだ時に獲物が見えていた割合 | 肉食の親からの出産 | 草食の親からの肉食の出産 | かみつき | 休んだ区切りの割合 |")
+    print("|" + "---|" * 10)
+    ck = ["carn_deaths_starvation", "carn_deaths_age", "carn_deaths_toxin", "carn_death_prey_visible",
+          "births_carnivore_to_carnivore", "births_herbivore_to_carnivore", "carn_hunt_attempts"]
+    for name, dfound, arm, vals in loaded:
+        first = next(iter(dfound[arm].values()))[0]
+        bouts = "carn_bouts_completed" in first
+        keys = ck + (["carn_bouts_completed", "carn_bouts_rested"] if bouts else [])
+        tot = {k: 0.0 for k in keys}
+        ticks = 0.0
+        starts, mins = [], []
+        for sd, rows in dfound[arm].items():
+            start, end = vals[sd]["crash"] or (3000, 12000)
+            after = end + 1000
+            r0 = next(r for r in rows if r["tick"] == start)
+            r1 = next(r for r in rows if r["tick"] == after)
+            for k in keys:
+                tot[k] += r1[k] - r0[k]
+            ticks += sum(r["carnivores"] * 500 for r in rows if start < r["tick"] <= after)
+            starts.append(r0["carnivores"])
+            mins.append(min(r["herbivores"] for r in rows if start <= r["tick"] <= after))
+        deaths = tot["carn_deaths_starvation"] + tot["carn_deaths_age"] + tot["carn_deaths_toxin"]
+        k = ticks / 1000
+        rested = fmt(div(tot["carn_bouts_rested"], tot["carn_bouts_completed"])) if bouts else "—"
+        print(f"| {name} | {fmt(d78.mean(starts), 1)} | {fmt(d78.mean(mins), 0)} | {deaths:.0f} | "
+              f"{tot['carn_deaths_starvation']:.0f} | {fmt(div(tot['carn_death_prey_visible'], deaths))} | "
+              f"{tot['births_carnivore_to_carnivore']:.0f} | {tot['births_herbivore_to_carnivore']:.0f} | "
+              f"{fmt(div(tot['carn_hunt_attempts'], k), 1)} | {rested} |")
+
 
 if __name__ == "__main__":
     main()
