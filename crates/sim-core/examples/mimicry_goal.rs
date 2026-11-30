@@ -20,6 +20,9 @@
 //! current standard) instead; the other tokens apply on top of it (e.g. CUR_NL).
 //!   FG<n> carnivores forget learned color harm at n/10000 per tick (Issue #83, A)
 //!   ST<n> carnivores can reproduce up to stomach fullness n % (Issue #83, C)
+//!   XDG removes the diet gene (#78) and restores the frozen 2026-11-20 standard's
+//!       herbivores.carnivore_offspring_probability; XRK removes herbivore_risk (#80);
+//!   K<n> diet gene efficiency exponent n/100 (diet gene required) (Issue #84)
 use sim_core::{SimulationConfig, World};
 
 fn config_for(arm: &str) -> SimulationConfig {
@@ -46,6 +49,24 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "FG" && t[2..].parse::<u32>().is_ok() => {
                 let n: u32 = t[2..].parse().unwrap();
                 c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            "XDG" => {
+                let frozen: SimulationConfig = serde_json::from_str(include_str!(
+                    "../../../config/stage4-standard-20261120.json"
+                ))
+                .unwrap();
+                assert!(frozen.diet_gene.is_none());
+                c.diet_gene = None;
+                c.herbivores.carnivore_offspring_probability =
+                    frozen.herbivores.carnivore_offspring_probability;
+            }
+            "XRK" => c.herbivore_risk = None,
+            t if t.len() > 1 && &t[..1] == "K" && t[1..].parse::<u32>().is_ok() => {
+                let n: u32 = t[1..].parse().unwrap();
+                c.diet_gene
+                    .as_mut()
+                    .expect("K<n> needs the diet gene")
+                    .efficiency_exponent = f64::from(n) / 100.;
             }
             t if t.len() > 2 && &t[..2] == "ST" && t[2..].parse::<u32>().is_ok() => {
                 let n: u32 = t[2..].parse().unwrap();
