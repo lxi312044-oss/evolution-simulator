@@ -1,0 +1,4 @@
+{"name":"unified-s2-diag","check":true,
+ "builds":[{"id":"u","sha":"1fa71c850802789e0977c0a876a852bbc88f0b9c","example":"diet_goal"}],
+ "runs":[{"build":"u","arms":["DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_CA50_CT70","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_CA50_CT70"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
