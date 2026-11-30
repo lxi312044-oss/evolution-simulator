@@ -72,6 +72,11 @@ pub struct DietGeneSettings {
     /// Feeding-gain exponent k: a herbivore gains x (1 - value)^k from plants, a carnivore
     /// x value^k from bites.
     pub efficiency_exponent: f64,
+    /// Issue #83 (opt-in, needs `effects`): a carnivore with no prey target that is still
+    /// feeding eats from a non-toxic plant within its attack range, keeping this fraction
+    /// x (1 - value)^k of the plant matter and energy it takes. Zero disables.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub carnivore_plant_gain: f64,
 }
 
 impl Default for DietGeneSettings {
@@ -84,6 +89,7 @@ impl Default for DietGeneSettings {
             mutation_probability: 0.1,
             mutation_scale: 0.1,
             efficiency_exponent: 1.,
+            carnivore_plant_gain: 0.,
         }
     }
 }
@@ -1178,11 +1184,12 @@ impl SimulationConfig {
                 || !unit(d.mutation_probability)
                 || !(0.0..=1.0).contains(&d.mutation_scale)
                 || !(0.0..=10.0).contains(&d.efficiency_exponent)
+                || !unit(d.carnivore_plant_gain)
             {
                 return Err(concat!(
                     "食性の遺伝子（diet_gene）：最初の草食の値は0以上0.5未満、最初の肉食の値は",
                     "0.5以上1以下、ばらつき・変異の幅は0〜0.5／0〜1、変異の確率は0〜1、",
-                    "効率の指数は0〜10で指定してください。"
+                    "効率の指数は0〜10、肉食が植物から得る割合は0〜1で指定してください。"
                 )
                 .into());
             }

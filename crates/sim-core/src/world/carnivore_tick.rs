@@ -833,6 +833,13 @@ impl World {
                     self.carnivore_debug.hunt_attempts != attacks_before,
                 );
             }
+            // Issue #83 (opt-in): with no prey target, a feeding carnivore may eat a plant.
+            if nearest.is_none() && !satiated && self.carnivores[i].feeding_active {
+                let fraction = self.carnivore_plant_fraction(i);
+                if fraction > 0. {
+                    self.carnivore_eat_plant(i, fraction)?;
+                }
+            }
             let toxin_dead = self.config.animal_toxin.enabled && self.advance_carnivore_toxin(i)?;
             // Resource-conservative asexual reproduction. No food or energy created.
             let ready = !toxin_dead && {

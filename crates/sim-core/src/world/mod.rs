@@ -7,6 +7,9 @@ pub use state::{SpontaneousGermination, World};
 mod animal_toxin;
 mod behavior;
 mod carnivore_lineage;
+mod carnivore_plants;
+#[cfg(test)]
+mod carnivore_plants_test;
 mod carnivore_tick;
 mod diet;
 mod energy;
@@ -289,6 +292,21 @@ pub struct CarnivoreDebug {
     pub p41_chase_movement_energy: f64,
     pub p41_chase_basal_energy: f64,
     pub p41_death_after_visible_target: u64,
+    /// Issue #83 (opt-in): plant meals of carnivores and what they kept.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub plant_meals: u64,
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub plant_nutrients: f64,
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub plant_energy: f64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
+}
+
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.
 }
 
 // Observation-only snapshots at explicit phases, independent of ecology/RNG.
