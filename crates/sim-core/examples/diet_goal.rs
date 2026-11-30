@@ -69,6 +69,19 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("SP needs UN<n>").prey_other_species = true;
             }
+            // Issue #85 stage 1d: SG<n> as SP with a species diet gap n/100 (a); KN prey is
+            // any non-kin animal (b). Both need UN<n>.
+            t if t.len() > 2 && &t[..2] == "SG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: f64 = t[2..].parse().unwrap();
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                let u = u.expect("SG<n> needs UN<n>");
+                u.prey_other_species = true;
+                u.species_diet_gap = n / 100.;
+            }
+            "KN" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("KN needs UN<n>").prey_non_kin = true;
+            }
             t if t.len() > 2
                 && matches!(&t[..2], "UD" | "UA")
                 && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
