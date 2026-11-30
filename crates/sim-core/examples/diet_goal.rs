@@ -58,6 +58,30 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("UC<n> needs UN<n>").bite_cooldown_ticks = t[2..].parse().unwrap();
             }
+            // Issue #85 stage 1b: UO optimal foraging, UD<n> max bite damage n, UA<n> upkeep
+            // n/1000 per tick (needs UN<n>); KB<n> kill meal of n energy and n/4 nutrients.
+            "UO" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("UO needs UN<n>").optimal_foraging = true;
+            }
+            t if t.len() > 2
+                && matches!(&t[..2], "UD" | "UA")
+                && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                let n: f64 = t[2..].parse().unwrap();
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                let u = u.expect("UD<n> / UA<n> need UN<n>");
+                if &t[..2] == "UD" {
+                    u.max_bite_damage = n;
+                } else {
+                    u.attack_upkeep_per_tick = n / 1000.;
+                }
+            }
+            t if t.len() > 2 && &t[..2] == "KB" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: f64 = t[2..].parse().unwrap();
+                c.carnivores.kill_bonus_energy = n;
+                c.carnivores.kill_bonus_nutrients = n / 4.;
+            }
             t if t.len() > 1
                 && t[1..].bytes().all(|b| b.is_ascii_digit())
                 && matches!(&t[..1], "U" | "F" | "T" | "P") =>
@@ -97,7 +121,7 @@ const LOST: [&str; 4] = [
     "carnivore_energy",
 ];
 /// Issue #85 (cumulative): one-body hunting counters.
-const UNIFIED: [&str; 12] = [
+const UNIFIED: [&str; 13] = [
     "hunt_ticks",
     "bites",
     "kills",
@@ -110,6 +134,7 @@ const UNIFIED: [&str; 12] = [
     "meat_energy_l0",
     "meat_energy_l1",
     "meat_energy_l2",
+    "upkeep_energy",
 ];
 const RESERVE_BINS: [&str; 3] = ["low", "mid", "high"];
 const BIRTHS: [&str; 4] = [
@@ -215,6 +240,7 @@ fn main() {
             ]);
             row.extend(u.plant_energy_by_level.map(|e| format!("{e:.3}")));
             row.extend(u.meat_energy_by_level.map(|e| format!("{e:.3}")));
+            row.push(format!("{:.3}", u.upkeep_energy));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
