@@ -1,4 +1,7 @@
-{"name":"unified-s1","check":true,
- "builds":[{"id":"u","sha":"fcd77dc609395ee867f885427b9bf7b94e3cc973","example":"diet_goal"}],
- "runs":[{"build":"u","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K50_RK_UN30","DE_H20_M15_K50_RK_UN20","DE_H20_M15_K50_RK_UN30_UC5","DE_H20_M15_K50_RK_UN20_UC5"],
-          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":30000,"extra":["500"]}]}
+{"name":"unified-s1b","check":true,
+ "builds":[{"id":"u","sha":"5816cdff126b2890850f11486dbc7bc64bd697ce","example":"diet_goal"}],
+ "runs":[{"build":"u","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K50_RK_UN20_UC5","DE_H20_M15_K50_RK_UN100_UC5",
+   "DE_H20_M15_K50_RK_UN20_UC5_UO_UD10_KB20","DE_H20_M15_K50_RK_UN20_UC5_UO_UD10_KB20_UA10",
+   "DE_H20_M15_K100_RK_UN20_UC5_UO_UD10_KB20","DE_H20_M15_K100_RK_UN20_UC5_UO_UD10_KB20_UA10",
+   "DE_H20_M15_K200_RK_UN20_UC5_UO_UD10_KB20","DE_H20_M15_K200_RK_UN20_UC5_UO_UD10_KB20_UA10"],
+          "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
