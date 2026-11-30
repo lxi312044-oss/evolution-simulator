@@ -88,7 +88,7 @@ impl World {
         let mut hunting = Vec::with_capacity(self.animals.items.len());
         let kin = self.unified_settings().is_some_and(|u| u.prey_non_kin);
         let mut parents = Vec::new();
-        if kin && self.tick % 1000 == 0 {
+        if kin && self.tick.is_multiple_of(1000) {
             // Keep the parents of living animals only.
             let living: std::collections::BTreeSet<EntityId> =
                 self.animals.items.iter().map(|a| a.id).collect();
