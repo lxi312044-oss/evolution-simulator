@@ -20,6 +20,7 @@
 //! current standard) instead; the other tokens apply on top of it (e.g. CUR_NL).
 //!   FG<n> carnivores forget learned color harm at n/10000 per tick (Issue #83, A)
 //!   ST<n> carnivores can reproduce up to stomach fullness n % (Issue #83, C)
+//!   OM<n> carnivores eat non-toxic plants keeping n/100 x (1 - value)^k (Issue #83, E)
 use sim_core::{SimulationConfig, World};
 
 fn config_for(arm: &str) -> SimulationConfig {
@@ -46,6 +47,13 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "FG" && t[2..].parse::<u32>().is_ok() => {
                 let n: u32 = t[2..].parse().unwrap();
                 c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            t if t.len() > 2 && &t[..2] == "OM" && t[2..].parse::<u32>().is_ok() => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.diet_gene
+                    .as_mut()
+                    .expect("OM<n> needs the diet gene")
+                    .carnivore_plant_gain = f64::from(n) / 100.;
             }
             t if t.len() > 2 && &t[..2] == "ST" && t[2..].parse::<u32>().is_ok() => {
                 let n: u32 = t[2..].parse().unwrap();

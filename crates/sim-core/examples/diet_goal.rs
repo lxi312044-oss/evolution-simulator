@@ -19,6 +19,7 @@
 //! Issue #83 diagnosis: NL carnivores do not learn colors; G<n> carnivore learning gain n.
 //! Issue #83 fixes: FG<n> carnivores forget learned color harm at n/10000 per tick (A);
 //! ST<n> carnivores can reproduce up to stomach fullness n % (C).
+//! OM<n> carnivores eat non-toxic plants keeping n/100 x (1 - value)^k (E, needs DE).
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings},
@@ -50,6 +51,13 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "FG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();
                 c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            t if t.len() > 2 && &t[..2] == "OM" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.diet_gene
+                    .as_mut()
+                    .expect("OM<n> needs DE")
+                    .carnivore_plant_gain = f64::from(n) / 100.;
             }
             t if t.len() > 2 && &t[..2] == "ST" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();
@@ -169,6 +177,7 @@ fn header() -> String {
     h.extend(CARNIVORE_LOG.map(|k| format!("carn_{k}")));
     h.extend(["lineage_count", "lineage_unknown"].map(String::from));
     h.extend((0..30).map(|b| format!("lineage_founded_k{b}")));
+    h.extend(["carn_plant_meals", "carn_plant_energy"].map(String::from));
     h.join(",")
 }
 
@@ -256,6 +265,10 @@ fn main() {
             let l = w.carnivore_lineage_json();
             row.extend([l["lineages"].to_string(), l["unknown"].to_string()]);
             row.extend((0..30).map(|b| l["founded_bins"][b].to_string()));
+            row.extend([
+                w.carnivore_debug.plant_meals.to_string(),
+                format!("{:.3}", w.carnivore_debug.plant_energy),
+            ]);
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
