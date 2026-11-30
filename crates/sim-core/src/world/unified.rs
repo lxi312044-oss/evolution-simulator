@@ -22,7 +22,7 @@ pub struct UnifiedDebug {
     /// Nutrients and energy kept from meat (after the diet factor).
     pub meat_nutrients: f64,
     pub meat_energy: f64,
-    /// Animal-ticks in which the nearest threat was a hunter of the same body.
+    /// Animal-ticks in which an animal saw a hunter of the same body.
     pub threat_ticks: u64,
 }
 
@@ -91,7 +91,7 @@ impl World {
     /// Nearest living animal at least `prey_margin` higher than animal `i` within `radius`,
     /// as (distance^2, dx, dy) pointing away from it, like the carnivore threat.
     pub(super) fn unified_threat(
-        &mut self,
+        &self,
         i: usize,
         x: f32,
         y: f32,
@@ -99,8 +99,7 @@ impl World {
         margin: f64,
     ) -> Option<(f32, f32, f32)> {
         let own = *self.unified.values.get(i)?;
-        let found = self
-            .unified_near(x, y)
+        self.unified_near(x, y)
             .filter(|&j| j != i && self.unified.values[j] >= own + margin)
             .filter_map(|j| {
                 let p = &self.animals.items[j];
@@ -111,11 +110,7 @@ impl World {
                 let d2 = dx * dx + dy * dy;
                 (d2 < radius * radius).then_some((d2, dx, dy))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if found.is_some() {
-            self.unified.debug.threat_ticks += 1;
-        }
-        found
+            .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     /// Prey animal `i` hunts this tick, if any: the prey it is chasing while still in sight,
@@ -138,14 +133,12 @@ impl World {
                 && (p.x - x).powi(2) + (p.y - y).powi(2) <= vision * vision
         };
         if let Some(&prey) = self.unified.chasing.get(&id) {
-            if let Some(j) = self
+            let found = self
                 .unified_near(x, y)
-                .find(|&j| self.animals.items[j].id == prey)
-            {
-                if eligible(self, j) {
-                    self.unified.debug.hunt_ticks += 1;
-                    return Some(j);
-                }
+                .find(|&j| self.animals.items[j].id == prey);
+            if let Some(j) = found.filter(|&j| eligible(self, j)) {
+                self.unified.debug.hunt_ticks += 1;
+                return Some(j);
             }
             self.unified.chasing.remove(&id);
         }

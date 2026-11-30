@@ -291,10 +291,12 @@ impl World {
             };
             // Issue #85 (opt-in): animals at least `prey_margin` higher in diet value are
             // predators too; the nearest predator of either kind is the threat.
+            let mut unified_threatened = false;
             let threat = match &unified {
                 Some(u) if h.predator_evasion_enabled => {
                     let own =
                         self.unified_threat(i, x, y, h.predator_detection_radius, u.prey_margin);
+                    unified_threatened = own.is_some();
                     match (threat, own) {
                         (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
                         (a, b) => a.or(b),
@@ -448,6 +450,9 @@ impl World {
             // Issue #85 (opt-in): one body; an animal may hunt an eligible animal instead of
             // looking for plants, with probability equal to its diet value. Plant protection
             // does not stop hunting; a full stomach does.
+            if unified_threatened {
+                self.unified.debug.threat_ticks += 1;
+            }
             let may_hunt = !h.satiety_enabled || self.animals.items[i].feeding_active;
             let hunt = match &unified {
                 Some(u) if may_hunt && !matches!(action, Action::Flee | Action::StandGround) => {
