@@ -158,6 +158,9 @@ fn optimal_foraging_grazes_when_meat_does_not_pay() {
         unified_mut(c).optimal_foraging = true;
         c.carnivores.bite_energy = 0.0001;
         c.carnivores.kill_bonus_energy = 0.;
+        // Slow grazing keeps the plant in sight for the whole test (with no plant in sight,
+        // any meat pays more than grazing).
+        c.herbivores.feeding_nutrients_per_tick = 0.001;
     });
     w.step(20).unwrap();
     assert_eq!(w.unified.debug.hunt_ticks, 0);
