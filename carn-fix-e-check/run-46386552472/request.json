@@ -1,0 +1,3 @@
+{"name":"carn-fix-e-check","check":true,
+ "builds":[{"id":"e","sha":"a549f87255272950755bfb2d0b4f6931061668a6","example":"diet_goal"}],
+ "runs":[{"build":"e","arms":["DE_H20_M15_K50_RK_OM30"],"seeds":[90001],"ticks":30000,"extra":["500"]}]}
