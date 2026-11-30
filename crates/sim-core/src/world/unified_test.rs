@@ -278,3 +278,87 @@ fn kin_and_species_rules_are_exclusive() {
     unified_mut(&mut cfg).species_diet_gap = 0.2;
     assert!(cfg.validate().is_err(), "the gap needs prey_other_species");
 }
+
+/// Stage 2: the stage 1b fixture with prey toxins and, optionally, prey color learning.
+fn fixture_2(learning: bool, set: impl Fn(&mut SimulationConfig)) -> World {
+    fixture_1b(|c| {
+        c.herbivores.color_learning_enabled = true;
+        let u = unified_mut(c);
+        u.prey_toxins = true;
+        u.prey_color_learning = learning;
+        set(c);
+    })
+}
+
+#[test]
+fn stage_2_settings_are_not_serialized_when_off() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("prey_toxins") && !text.contains("prey_color_learning"));
+}
+
+#[test]
+fn a_bite_moves_the_prey_toxin_to_the_hunter() {
+    let mut w = fixture_2(false, |_| {});
+    w.animals.items[1].toxin_load = 5.;
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+    }
+    assert!(w.unified.debug.bites > 0);
+    assert!(w.unified.debug.toxin_dose > 0., "no toxin moved");
+    assert!(w.animals.items[0].lifetime_toxin_dose > 0.);
+    let id = w.animals.items[0].id;
+    assert!(
+        w.plant_color_learning.get(&id).is_none(),
+        "no memory without learning"
+    );
+}
+
+#[test]
+fn with_learning_the_dose_is_remembered_with_the_prey_color() {
+    let mut w = fixture_2(true, |_| {});
+    w.animals.items[1].toxin_load = 5.;
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+    }
+    let id = w.animals.items[0].id;
+    assert!(w.plant_color_learning.get(&id).is_some(), "no memory");
+}
+
+#[test]
+fn with_learning_a_harmful_prey_color_is_skipped() {
+    let mut w = fixture_2(true, |_| {});
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.plant_color_learning
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    w.step(20).unwrap();
+    assert!(w.unified.debug.prey_refused[0] + w.unified.debug.prey_refused[1] > 0);
+    assert_eq!(w.unified.debug.bites, 0);
+}
+
+#[test]
+fn a_strong_prey_counterattacks() {
+    let mut w = fixture_2(false, |c| {
+        c.herbivores.counterattack_energy = 1.;
+        c.herbivores.counterattack_strength_threshold = 0.1;
+    });
+    w.animals.items[1].genes.aggression = 1.;
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+    }
+    assert!(w.unified.debug.counterattacks > 0);
+    assert!(w.unified.debug.counter_energy > 0.);
+}

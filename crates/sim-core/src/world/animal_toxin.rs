@@ -454,6 +454,77 @@ impl World {
         }
     }
 
+    /// Issue #85 (stage 2): move prey `prey`'s toxin to animal `hunter` (one body) in
+    /// proportion to the body nutrients eaten, into the hunter's own toxin load (kind 0 to
+    /// `toxin_load`, others to `typed_load`), as `transfer_animal_toxin` does for carnivores.
+    /// With `learn`, the dose is recorded with the prey's visible color in the hunter's color
+    /// memory. Returns the total dose.
+    pub(super) fn unified_transfer_toxin(
+        &mut self,
+        prey: usize,
+        hunter: usize,
+        body_n: f64,
+        eaten_n: f64,
+        learn: bool,
+    ) -> f64 {
+        if body_n <= 0. || eaten_n <= 0. {
+            return 0.;
+        }
+        let fraction = (eaten_n / body_n).clamp(0., 1.);
+        let plant_threshold = self.config.animal_toxin.plant_toxin_transfer_threshold;
+        let types = type_count(&self.config.toxin);
+        let color = visible_color(self.animals.items[prey].genes.body_color);
+        let (prey_id, hunter_id) = (self.animals.items[prey].id, self.animals.items[hunter].id);
+        let mut total = 0.;
+        for kind in 0..types {
+            let p = &mut self.animals.items[prey];
+            let stock = if kind == 0 {
+                &mut p.toxin_load
+            } else {
+                &mut p.typed_load[kind]
+            };
+            let before = *stock;
+            let residual = if plant_threshold <= 0. || before >= plant_threshold {
+                remove_fraction(stock, fraction)
+            } else {
+                0.
+            };
+            let after = *stock;
+            if residual > 0. {
+                if let Some(memory) = self.plant_color_learning.get_mut(&prey_id) {
+                    memory.observe_damage(kind, before, after, 0.);
+                }
+            }
+            let produced = self
+                .animal_toxins
+                .herbivores
+                .get_mut(&prey_id)
+                .map_or(0., |p| remove_fraction(&mut p.stock[kind], fraction));
+            let dose = produced + residual;
+            if dose <= 0. {
+                continue;
+            }
+            let h = &mut self.animals.items[hunter];
+            if kind == 0 {
+                h.toxin_load += dose;
+            } else {
+                h.typed_load[kind] += dose;
+            }
+            h.lifetime_toxin_dose += dose;
+            h.lifetime_typed_dose[kind] += dose;
+            if learn {
+                self.plant_color_learning
+                    .entry(hunter_id)
+                    .or_default()
+                    .ingest(color, kind, dose);
+            }
+            self.animal_toxins.transferred_produced[kind] += produced;
+            self.animal_toxins.transferred_residual[kind] += residual;
+            total += dose;
+        }
+        total
+    }
+
     pub(super) fn advance_carnivore_toxin(&mut self, index: usize) -> Result<bool, String> {
         let animal = &self.carnivores[index];
         let mut settings = self.config.toxin.clone();
