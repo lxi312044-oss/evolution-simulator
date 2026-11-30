@@ -298,8 +298,7 @@ impl World {
             let mut unified_threatened = false;
             let threat = match &unified {
                 Some(u) if h.predator_evasion_enabled => {
-                    let own =
-                        self.unified_threat(i, x, y, h.predator_detection_radius, u.prey_margin);
+                    let own = self.unified_threat(i, x, y, h.predator_detection_radius, u);
                     unified_threatened = own.is_some();
                     match (threat, own) {
                         (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
@@ -1748,6 +1747,8 @@ impl World {
                 }
             }
             self.species_herbivore_birth(self.animals.items.len() - 1, Some(i));
+            // Issue #85 (opt-in, stage 1d b): remember the parent for kin recognition.
+            self.unified_record_birth(id, parent_id);
             self.diet_record_birth(parent_id, false, id, child_diet, false);
             self.record_energy(
                 id,

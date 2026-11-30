@@ -104,6 +104,20 @@ pub struct UnifiedBodySettings {
     /// zero when no plant is in sight). A chase in progress continues.
     #[serde(skip_serializing_if = "is_false")]
     pub optimal_foraging: bool,
+    /// Stage 1c: any living animal of another species (as the species ranking classifies it)
+    /// may be prey, whatever its diet value (`prey_margin` is not used), and animals flee
+    /// from animals of another species that were hunting at the start of the tick.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_other_species: bool,
+    /// Stage 1d (a, with `prey_other_species`): two animals of the same ranked species are
+    /// still different species when their diet values differ by at least this. Zero: off.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub species_diet_gap: f64,
+    /// Stage 1d (b): any living animal except a parent, a child or a sibling (same parent)
+    /// may be prey (`prey_margin` is not used); animals flee from non-kin animals that were
+    /// hunting at the start of the tick. Not with `prey_other_species`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_non_kin: bool,
 }
 
 impl Default for UnifiedBodySettings {
@@ -114,6 +128,9 @@ impl Default for UnifiedBodySettings {
             max_bite_damage: 0.,
             attack_upkeep_per_tick: 0.,
             optimal_foraging: false,
+            prey_other_species: false,
+            species_diet_gap: 0.,
+            prey_non_kin: false,
         }
     }
 }
@@ -1247,12 +1264,16 @@ impl SimulationConfig {
                     || u.bite_cooldown_ticks == 0
                     || !(0.0..=100.0).contains(&u.max_bite_damage)
                     || !(0.0..=1.0).contains(&u.attack_upkeep_per_tick)
+                    || !(0.0..=1.0).contains(&u.species_diet_gap)
+                    || (u.species_diet_gap > 0. && !u.prey_other_species)
+                    || (u.prey_non_kin && u.prey_other_species)
                 {
                     return Err(concat!(
                         "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
                         "肉食の初期配置を0にして使ってください。獲物との食性の値の差（prey_margin）は",
                         "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上、最大の傷は0〜100、",
-                        "牙のコストは0〜1で指定してください。"
+                        "牙のコストは0〜1、種の食性の差は0〜1（prey_other_species と一緒に）で指定し、",
+                        "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。"
                     )
                     .into());
                 }

@@ -178,3 +178,103 @@ fn optimal_foraging_hunts_when_meat_pays() {
     assert!(w.unified.debug.hunt_ticks > 0);
     assert!(w.unified.debug.bites > 0);
 }
+
+/// Stage 1c fixture: hunter and prey put in the given species numbers.
+fn fixture_1c(hunter_species: u32, prey_species: u32) -> World {
+    let mut w = fixture_1b(|c| unified_mut(c).prey_other_species = true);
+    let (hunter, prey) = (w.animals.items[0].id, w.animals.items[1].id);
+    w.species.set_member_for_test(hunter, hunter_species);
+    w.species.set_member_for_test(prey, prey_species);
+    w
+}
+
+#[test]
+fn stage_1c_setting_is_not_serialized_when_off() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("prey_other_species"));
+}
+
+#[test]
+fn another_species_may_be_hunted() {
+    let mut w = fixture_1c(0, 1);
+    w.step(30).unwrap();
+    assert!(w.unified.debug.hunt_ticks > 0);
+    assert!(w.unified.debug.bites > 0);
+}
+
+#[test]
+fn the_same_species_is_not_hunted_whatever_the_values() {
+    let mut w = fixture_1c(0, 0);
+    w.step(30).unwrap();
+    assert_eq!(w.unified.debug.hunt_ticks, 0);
+    assert_eq!(w.unified.debug.bites, 0);
+}
+
+/// Stage 1d (a): same ranked species, with the given values and diet gap.
+fn fixture_1d_a(hunter_value: f64, prey_value: f64, gap: f64) -> World {
+    let mut w = fixture_1b(|c| {
+        let u = unified_mut(c);
+        u.prey_other_species = true;
+        u.species_diet_gap = gap;
+    });
+    let (hunter, prey) = (w.animals.items[0].id, w.animals.items[1].id);
+    w.diet_set_value(hunter, hunter_value);
+    w.diet_set_value(prey, prey_value);
+    w.species.set_member_for_test(hunter, 0);
+    w.species.set_member_for_test(prey, 0);
+    w
+}
+
+#[test]
+fn stage_1d_settings_are_not_serialized_when_off() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("species_diet_gap") && !text.contains("prey_non_kin"));
+}
+
+#[test]
+fn a_diet_gap_makes_another_species_within_a_ranked_species() {
+    let mut w = fixture_1d_a(0.95, 0.05, 0.2);
+    w.step(30).unwrap();
+    assert!(
+        w.unified.debug.bites > 0,
+        "values 0.9 apart should be hunted"
+    );
+    let mut w = fixture_1d_a(0.95, 0.85, 0.2);
+    w.step(30).unwrap();
+    assert_eq!(
+        w.unified.debug.hunt_ticks, 0,
+        "values 0.1 apart are the same species"
+    );
+}
+
+/// Stage 1d (b): kin recognition, with the prey optionally a child of the hunter.
+fn fixture_1d_b(child: bool) -> World {
+    let mut w = fixture_1b(|c| unified_mut(c).prey_non_kin = true);
+    let (hunter, prey) = (w.animals.items[0].id, w.animals.items[1].id);
+    if child {
+        w.unified_set_parent_for_test(prey, hunter);
+    }
+    w
+}
+
+#[test]
+fn b_kin_is_not_hunted_and_strangers_are() {
+    let mut w = fixture_1d_b(true);
+    w.step(30).unwrap();
+    assert_eq!(w.unified.debug.hunt_ticks, 0, "a child is not prey");
+    let mut w = fixture_1d_b(false);
+    w.step(30).unwrap();
+    assert!(w.unified.debug.bites > 0, "a stranger is prey");
+}
+
+#[test]
+fn kin_and_species_rules_are_exclusive() {
+    let mut cfg = config(0.3);
+    let u = unified_mut(&mut cfg);
+    u.prey_non_kin = true;
+    u.prey_other_species = true;
+    assert!(cfg.validate().is_err());
+    let mut cfg = config(0.3);
+    unified_mut(&mut cfg).species_diet_gap = 0.2;
+    assert!(cfg.validate().is_err(), "the gap needs prey_other_species");
+}
