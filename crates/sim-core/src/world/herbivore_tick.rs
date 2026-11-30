@@ -836,6 +836,12 @@ impl World {
                             .transfer_energy(pres, ares, gained)
                             .map_err(|e| format!("feeding energy: {e:?}"))?;
                     }
+                    // Issue #85 (observation): plant energy by diet level.
+                    if unified.is_some() {
+                        let v = self.unified_value(i);
+                        self.unified.debug.plant_energy_by_level[super::unified::diet_level(v)] +=
+                            gained;
+                    }
                     self.record_energy(
                         self.animals.items[i].id,
                         "feeding",

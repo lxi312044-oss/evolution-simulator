@@ -97,13 +97,19 @@ const LOST: [&str; 4] = [
     "carnivore_energy",
 ];
 /// Issue #85 (cumulative): one-body hunting counters.
-const UNIFIED: [&str; 6] = [
+const UNIFIED: [&str; 12] = [
     "hunt_ticks",
     "bites",
     "kills",
     "meat_nutrients",
     "meat_energy",
     "threat_ticks",
+    "plant_energy_l0",
+    "plant_energy_l1",
+    "plant_energy_l2",
+    "meat_energy_l0",
+    "meat_energy_l1",
+    "meat_energy_l2",
 ];
 const RESERVE_BINS: [&str; 3] = ["low", "mid", "high"];
 const BIRTHS: [&str; 4] = [
@@ -207,6 +213,8 @@ fn main() {
                 format!("{:.3}", u.meat_energy),
                 u.threat_ticks.to_string(),
             ]);
+            row.extend(u.plant_energy_by_level.map(|e| format!("{e:.3}")));
+            row.extend(u.meat_energy_by_level.map(|e| format!("{e:.3}")));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

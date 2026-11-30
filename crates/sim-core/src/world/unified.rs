@@ -24,6 +24,21 @@ pub struct UnifiedDebug {
     pub meat_energy: f64,
     /// Animal-ticks in which an animal saw a hunter of the same body.
     pub threat_ticks: u64,
+    /// Energy kept from plants and from meat by level of the eater's diet value
+    /// (below 0.3, 0.3 to below 0.7, 0.7 and above).
+    pub plant_energy_by_level: [f64; 3],
+    pub meat_energy_by_level: [f64; 3],
+}
+
+/// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
+pub(super) fn diet_level(value: f64) -> usize {
+    if value < 0.3 {
+        0
+    } else if value < 0.7 {
+        1
+    } else {
+        2
+    }
 }
 
 /// Per-tick snapshot and hunting state (not part of the state audit in stage 1).
@@ -71,6 +86,11 @@ impl World {
         book.cells = cells;
         book.columns = columns;
         book.rows = rows;
+    }
+
+    /// Diet value of animal `i` at the start of this tick's herbivore update.
+    pub(super) fn unified_value(&self, i: usize) -> f64 {
+        self.unified.values.get(i).copied().unwrap_or(0.)
     }
 
     /// Indices of animals in the 3 x 3 cells around (x, y).
@@ -187,7 +207,9 @@ impl World {
             .diet_gene
             .as_ref()
             .map_or(1., |d| d.efficiency_exponent);
-        let factor = self.diet_value(hunter.id, false).unwrap_or(0.).powf(k);
+        let value = self.diet_value(hunter.id, false).unwrap_or(0.);
+        let factor = value.powf(k);
+        let level = diet_level(value);
         let (stomach, reserve) = (hunter.stomach, hunter.reserve);
         let (source, prey_reserve) = (prey.body, prey.reserve);
         let cell = self.land.cell_index(
@@ -233,6 +255,7 @@ impl World {
             }
             w.unified.debug.meat_nutrients += kept_n;
             w.unified.debug.meat_energy += kept_e;
+            w.unified.debug.meat_energy_by_level[level] += kept_e;
             Ok((n, e))
         };
         let (bite_n, bite_e) = (c.bite_nutrients, c.bite_energy);
