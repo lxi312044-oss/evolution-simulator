@@ -118,6 +118,17 @@ pub struct UnifiedBodySettings {
     /// hunting at the start of the tick. Not with `prey_other_species`.
     #[serde(skip_serializing_if = "is_false")]
     pub prey_non_kin: bool,
+    /// Stage 2: a bite moves the prey's toxin (its own and plant-derived load above the
+    /// carnivore transfer threshold) into the hunter's toxin load, in proportion to the
+    /// nutrients taken; harm follows the herbivore toxin rules. A strong prey counterattacks
+    /// with the herbivore counterattack settings and the hunter gives up the chase.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_toxins: bool,
+    /// Stage 2: the hunter records prey colors in its (single) color memory when poisoned or
+    /// counterattacked and skips prey whose color the memory refuses (herbivore color-learning
+    /// rules). Needs herbivores.color_learning_enabled.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_color_learning: bool,
 }
 
 impl Default for UnifiedBodySettings {
@@ -131,6 +142,8 @@ impl Default for UnifiedBodySettings {
             prey_other_species: false,
             species_diet_gap: 0.,
             prey_non_kin: false,
+            prey_toxins: false,
+            prey_color_learning: false,
         }
     }
 }
@@ -1267,13 +1280,15 @@ impl SimulationConfig {
                     || !(0.0..=1.0).contains(&u.species_diet_gap)
                     || (u.species_diet_gap > 0. && !u.prey_other_species)
                     || (u.prey_non_kin && u.prey_other_species)
+                    || (u.prey_color_learning && !self.herbivores.color_learning_enabled)
                 {
                     return Err(concat!(
                         "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
                         "肉食の初期配置を0にして使ってください。獲物との食性の値の差（prey_margin）は",
                         "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上、最大の傷は0〜100、",
                         "牙のコストは0〜1、種の食性の差は0〜1（prey_other_species と一緒に）で指定し、",
-                        "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。"
+                        "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。",
+                        "獲物の色の学習には草食の色学習（herbivores.color_learning_enabled）が必要です。"
                     )
                     .into());
                 }
