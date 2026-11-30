@@ -1747,6 +1747,8 @@ impl World {
                 }
             }
             self.species_herbivore_birth(self.animals.items.len() - 1, Some(i));
+            // Issue #85 (opt-in, stage 1d b): remember the parent for kin recognition.
+            self.unified_record_birth(id, parent_id);
             self.diet_record_birth(parent_id, false, id, child_diet, false);
             self.record_energy(
                 id,

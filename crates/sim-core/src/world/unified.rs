@@ -52,6 +52,10 @@ pub struct UnifiedBook {
     /// (stage 1c).
     species: Vec<Option<u32>>,
     hunting: Vec<bool>,
+    /// Parent of each animal index (stage 1d b; empty unless `prey_non_kin`).
+    parents: Vec<Option<EntityId>>,
+    /// Parent of every living animal born while `prey_non_kin` is set.
+    parent: BTreeMap<EntityId, EntityId>,
     /// Animal indices by grid cell (positions at the start of the update).
     cells: Vec<Vec<usize>>,
     columns: usize,
@@ -82,10 +86,23 @@ impl World {
         let mut values = Vec::with_capacity(self.animals.items.len());
         let mut species = Vec::with_capacity(self.animals.items.len());
         let mut hunting = Vec::with_capacity(self.animals.items.len());
+        let kin = self.unified_settings().is_some_and(|u| u.prey_non_kin);
+        let mut parents = Vec::new();
+        if kin && self.tick % 1000 == 0 {
+            // Keep the parents of living animals only.
+            let living: std::collections::BTreeSet<EntityId> =
+                self.animals.items.iter().map(|a| a.id).collect();
+            self.unified
+                .parent
+                .retain(|child, _| living.contains(child));
+        }
         for (i, a) in self.animals.items.iter().enumerate() {
             values.push(self.diet_value(a.id, false).unwrap_or(0.));
             species.push(self.species.species_of(a.id));
             hunting.push(self.unified.chasing.contains_key(&a.id));
+            if kin {
+                parents.push(self.unified.parent.get(&a.id).copied());
+            }
             cells[cell_of(a.x, a.y, columns, rows)].push(i);
         }
         for left in self.unified.cooldown.values_mut() {
@@ -95,9 +112,38 @@ impl World {
         book.values = values;
         book.species = species;
         book.hunting = hunting;
+        book.parents = parents;
         book.cells = cells;
         book.columns = columns;
         book.rows = rows;
+    }
+
+    /// Test helper: record a parent directly.
+    #[cfg(test)]
+    pub(super) fn unified_set_parent_for_test(&mut self, child: EntityId, parent: EntityId) {
+        self.unified.parent.insert(child, parent);
+    }
+
+    /// Record a birth for kin recognition (stage 1d b; no-op unless `prey_non_kin`).
+    pub(super) fn unified_record_birth(&mut self, child: EntityId, parent: EntityId) {
+        if self.unified_settings().is_some_and(|u| u.prey_non_kin) {
+            self.unified.parent.insert(child, parent);
+        }
+    }
+
+    /// Whether animals `i` and `j` may be hunter and prey of each other by the rule in use
+    /// (other than the direction, which the margin rule decides by value).
+    fn unified_strangers(&self, i: usize, j: usize, u: &UnifiedBodySettings) -> bool {
+        let b = &self.unified;
+        if u.prey_non_kin {
+            let (a, c) = (self.animals.items[i].id, self.animals.items[j].id);
+            let (pa, pc) = (b.parents[i], b.parents[j]);
+            !(pa == Some(c) || pc == Some(a) || (pa.is_some() && pa == pc))
+        } else {
+            b.species[j] != b.species[i]
+                || (u.species_diet_gap > 0.
+                    && (b.values[j] - b.values[i]).abs() >= u.species_diet_gap)
+        }
     }
 
     /// Diet value of animal `i` at the start of this tick's herbivore update.
@@ -135,8 +181,8 @@ impl World {
         self.unified_near(x, y)
             .filter(|&j| {
                 j != i
-                    && if u.prey_other_species {
-                        b.hunting[j] && b.species[j] != b.species[i]
+                    && if u.prey_other_species || u.prey_non_kin {
+                        b.hunting[j] && self.unified_strangers(i, j, u)
                     } else {
                         b.values[j] >= own + u.prey_margin
                     }
@@ -170,13 +216,13 @@ impl World {
         let margin = u.prey_margin;
         let own = *self.unified.values.get(i)?;
         let id = self.animals.items[i].id;
-        let other_species = u.prey_other_species;
+        let other = u.prey_other_species || u.prey_non_kin;
         let eligible = |w: &World, j: usize| {
             let p = &w.animals.items[j];
             j != i
                 && p.hp > 0.
-                && if other_species {
-                    w.unified.species[j] != w.unified.species[i]
+                && if other {
+                    w.unified_strangers(i, j, u)
                 } else {
                     w.unified.values[j] <= own - margin
                 }
