@@ -72,6 +72,33 @@ pub struct DietGeneSettings {
     /// Feeding-gain exponent k: a herbivore gains x (1 - value)^k from plants, a carnivore
     /// x value^k from bites.
     pub efficiency_exponent: f64,
+    /// Issue #85 (opt-in, needs `effects`): one body for all animals. Offspring keep the
+    /// herbivore body whatever their value; animals graze and hunt by their value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unified: Option<UnifiedBodySettings>,
+}
+
+/// Issue #85 (stage 1): one body; the diet value is a gradient of behavior.
+///
+/// An animal that sees a living animal whose diet value is at least `prey_margin` lower
+/// chooses to hunt it with probability equal to its own value (a stateless draw, no ecology
+/// RNG) and keeps chasing it while it stays in sight. Bites use the carnivore bite settings
+/// every `bite_cooldown_ticks` and gain x value^k. Animals treat those at least `prey_margin`
+/// higher as predators. Hunters do not yet take toxin from prey or learn colors (stage 2).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UnifiedBodySettings {
+    pub prey_margin: f64,
+    pub bite_cooldown_ticks: u32,
+}
+
+impl Default for UnifiedBodySettings {
+    fn default() -> Self {
+        Self {
+            prey_margin: 0.3,
+            bite_cooldown_ticks: 20,
+        }
+    }
 }
 
 impl Default for DietGeneSettings {
@@ -84,6 +111,7 @@ impl Default for DietGeneSettings {
             mutation_probability: 0.1,
             mutation_scale: 0.1,
             efficiency_exponent: 1.,
+            unified: None,
         }
     }
 }
@@ -1193,6 +1221,21 @@ impl SimulationConfig {
                     "0にしてください。"
                 )
                 .into());
+            }
+            if let Some(u) = &d.unified {
+                if !d.effects
+                    || self.initial_population.carnivores != 0
+                    || !(0.0..=1.0).contains(&u.prey_margin)
+                    || u.prey_margin <= 0.
+                    || u.bite_cooldown_ticks == 0
+                {
+                    return Err(concat!(
+                        "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
+                        "肉食の初期配置を0にして使ってください。獲物との食性の値の差（prey_margin）は",
+                        "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上で指定してください。"
+                    )
+                    .into());
+                }
             }
         }
         Ok(())

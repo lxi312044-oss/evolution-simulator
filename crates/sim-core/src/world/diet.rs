@@ -112,6 +112,12 @@ fn summary(values: &[f64]) -> Value {
 
 impl World {
     /// Diet value of an animal; founders draw theirs from the seed.
+    /// Test helper: set an animal's diet value.
+    #[cfg(test)]
+    pub(super) fn diet_set_value(&mut self, id: EntityId, value: f64) {
+        self.diet.value.insert(id, value);
+    }
+
     pub(super) fn diet_value(&self, id: EntityId, carnivore: bool) -> Option<f64> {
         let d = self.config.diet_gene.as_ref()?;
         Some(self.diet.value.get(&id).copied().unwrap_or_else(|| {

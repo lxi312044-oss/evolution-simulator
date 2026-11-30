@@ -15,12 +15,16 @@ mod herbivore_risk;
 mod mimicry;
 mod plant_color_learning;
 mod species;
+mod unified;
+#[cfg(test)]
+mod unified_test;
 pub use diet::DietBook;
 pub use energy::EnergyTrace;
 pub use foraging::{ForagingTrace, ForagingWindow};
 pub use herbivore_risk::RiskBook;
 pub use mimicry::MimicryBook;
 pub use species::{SpeciesBook, SpeciesKind};
+pub use unified::{UnifiedBook, UnifiedDebug};
 mod herbivore_tick;
 pub use health::HealthTrace;
 

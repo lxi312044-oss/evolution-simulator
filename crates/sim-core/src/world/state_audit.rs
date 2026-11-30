@@ -35,6 +35,7 @@ impl World {
             mimicry: _,
             diet,
             risk: _,
+            unified: _,
             herbivore_danger,
             carnivore_retreats,
             carnivore_hunt_bouts,

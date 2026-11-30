@@ -6,6 +6,11 @@ use crate::animals::{Herbivore, HerbivoreGenes};
 impl World {
     pub(super) fn update_herbivores(&mut self) -> Result<(), String> {
         let h = self.config.herbivores.clone();
+        // Issue #85 (opt-in): one body for all animals; snapshot values and positions.
+        let unified = self.unified_settings();
+        if unified.is_some() {
+            self.unified_begin_tick();
+        }
         self.plant_grid.rebuild(&self.plants);
         let plants_protected = h.plant_protection_enabled
             && self.plants.len() <= h.plant_protection_threshold as usize;
@@ -284,6 +289,19 @@ impl World {
             } else {
                 None
             };
+            // Issue #85 (opt-in): animals at least `prey_margin` higher in diet value are
+            // predators too; the nearest predator of either kind is the threat.
+            let threat = match &unified {
+                Some(u) if h.predator_evasion_enabled => {
+                    let own =
+                        self.unified_threat(i, x, y, h.predator_detection_radius, u.prey_margin);
+                    match (threat, own) {
+                        (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
+                        (a, b) => a.or(b),
+                    }
+                }
+                _ => threat,
+            };
             // Issue #80 (opt-in): weigh the danger of carnivores against hunger. The danger is
             // where the herbivore last saw a carnivore (now, or remembered); it stays a danger
             // until the herbivore is `flee_until_factor` detection radii away.
@@ -427,6 +445,19 @@ impl World {
                 },
                 risk_reserve_fraction,
             );
+            // Issue #85 (opt-in): one body; an animal may hunt an eligible animal instead of
+            // looking for plants, with probability equal to its diet value. Plant protection
+            // does not stop hunting; a full stomach does.
+            let may_hunt = !h.satiety_enabled || self.animals.items[i].feeding_active;
+            let hunt = match &unified {
+                Some(u) if may_hunt && !matches!(action, Action::Flee | Action::StandGround) => {
+                    self.unified_choose_prey(i, x, y, vision, u.prey_margin)
+                }
+                _ => None,
+            };
+            if hunt.is_some() {
+                target = None;
+            }
             let (tx, ty, plant_id) = if action == Action::Flee {
                 // Issue #80: with `herbivore_risk`, flee from the danger point (the carnivore
                 // seen now, or the remembered place).
@@ -443,6 +474,9 @@ impl World {
                 (x + dx / norm * flee_speed, y + dy / norm * flee_speed, None)
             } else if action == Action::StandGround {
                 (x, y, None)
+            } else if let Some(j) = hunt {
+                let p = &self.animals.items[j];
+                (p.x, p.y, None)
             } else if let Some(pi) = target {
                 let p = &self.plants.items[pi];
                 (p.x, p.y, Some(p.id))
@@ -547,6 +581,9 @@ impl World {
                 }));
             }
             self.animals.items[i].target = plant_id;
+            if let (Some(j), Some(u)) = (hunt, &unified) {
+                self.unified_bite(i, j, u.bite_cooldown_ticks)?;
+            }
             self.animals.items[i].age = self.animals.items[i].age.saturating_add(1);
             self.animals.items[i].reproduction_cooldown = self.animals.items[i]
                 .reproduction_cooldown
@@ -1573,8 +1610,10 @@ impl World {
             // Opt-in: the offspring is born as a carnivore with the herbivore child's
             // resources and inherited body color (Issue 11, simple version), or, with the diet
             // value acting (Issue #78), when its value is at least 0.5.
+            // Issue #85 (opt-in): with one body, every child keeps the herbivore body.
+            let unified_body = self.unified_settings().is_some();
             let to_carnivore = match child_diet {
-                Some(value) if diet_effects => value >= 0.5,
+                Some(value) if diet_effects => value >= 0.5 && !unified_body,
                 _ => {
                     self.config.carnivores.enabled
                         && crate::animals::carnivore::offspring_is_carnivore(
