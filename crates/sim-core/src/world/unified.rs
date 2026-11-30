@@ -28,6 +28,8 @@ pub struct UnifiedDebug {
     /// (below 0.3, 0.3 to below 0.7, 0.7 and above).
     pub plant_energy_by_level: [f64; 3],
     pub meat_energy_by_level: [f64; 3],
+    /// Energy spent on the upkeep of fangs and muscles (stage 1b).
+    pub upkeep_energy: f64,
 }
 
 /// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
@@ -134,15 +136,20 @@ impl World {
     }
 
     /// Prey animal `i` hunts this tick, if any: the prey it is chasing while still in sight,
-    /// otherwise the nearest eligible animal in sight, chosen with probability = its value.
+    /// otherwise the nearest eligible animal in sight, chosen with probability = its value or,
+    /// with `optimal_foraging`, when hunting it pays more per tick than grazing.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn unified_choose_prey(
         &mut self,
         i: usize,
         x: f32,
         y: f32,
         vision: f32,
-        margin: f64,
+        speed: f32,
+        plant_visible: bool,
+        u: &UnifiedBodySettings,
     ) -> Option<usize> {
+        let margin = u.prey_margin;
         let own = *self.unified.values.get(i)?;
         let id = self.animals.items[i].id;
         let eligible = |w: &World, j: usize| {
@@ -172,14 +179,42 @@ impl World {
                 };
                 d(a).total_cmp(&d(b)).then(a.cmp(&b))
             })?;
-        let draw = crate::toxin::herbivore_type_draw(
-            self.config.seed ^ HUNT_SALT,
-            (u64::from(id.index) << 32) | u64::from(id.generation),
-            0,
-            self.tick,
-        );
-        if draw >= own {
-            return None;
+        if u.optimal_foraging {
+            let k = self
+                .config
+                .diet_gene
+                .as_ref()
+                .map_or(1., |d| d.efficiency_exponent);
+            let (h, c) = (&self.config.herbivores, &self.config.carnivores);
+            let graze = if plant_visible {
+                (1. - own).max(0.).powf(k)
+                    * 2.
+                    * h.feeding_nutrients_per_tick
+                    * h.feeding_energy_gain_fraction
+            } else {
+                0.
+            };
+            let p = &self.animals.items[nearest];
+            let damage = bite_damage(u, own, false);
+            let bites = (f64::from(p.hp) / damage).ceil().max(1.);
+            let distance = ((p.x - x).powi(2) + (p.y - y).powi(2)).sqrt();
+            let approach = f64::from((distance - c.attack_range).max(0.) / speed.max(0.01));
+            let meal = (bites * c.bite_energy + c.kill_bonus_energy)
+                .min(self.resources.energy_balance(p.reserve).unwrap_or(0.));
+            let hunt = own.powf(k) * meal / (approach + bites * f64::from(u.bite_cooldown_ticks));
+            if hunt <= graze {
+                return None;
+            }
+        } else {
+            let draw = crate::toxin::herbivore_type_draw(
+                self.config.seed ^ HUNT_SALT,
+                (u64::from(id.index) << 32) | u64::from(id.generation),
+                0,
+                self.tick,
+            );
+            if draw >= own {
+                return None;
+            }
         }
         self.unified
             .chasing
@@ -188,8 +223,35 @@ impl World {
         Some(nearest)
     }
 
+    /// Pay animal `i`'s upkeep of fangs and muscles for this tick (stage 1b).
+    pub(super) fn unified_upkeep(
+        &mut self,
+        i: usize,
+        u: &UnifiedBodySettings,
+    ) -> Result<(), String> {
+        if u.attack_upkeep_per_tick <= 0. {
+            return Ok(());
+        }
+        let reserve = self.animals.items[i].reserve;
+        let cost = u.attack_upkeep_per_tick * self.unified_value(i);
+        let paid = cost.min(self.resources.energy_balance(reserve).unwrap_or(0.));
+        if paid > 0. {
+            self.ledger
+                .dissipate_heat(&mut self.resources, reserve, paid)
+                .map_err(|e| format!("unified upkeep: {e:?}"))?;
+            self.unified.debug.upkeep_energy += paid;
+        }
+        Ok(())
+    }
+
     /// Animal `i` bites prey `j` if it is within reach and may bite (carnivore bite settings).
-    pub(super) fn unified_bite(&mut self, i: usize, j: usize, cooldown: u32) -> Result<(), String> {
+    pub(super) fn unified_bite(
+        &mut self,
+        i: usize,
+        j: usize,
+        u: &UnifiedBodySettings,
+    ) -> Result<(), String> {
+        let cooldown = u.bite_cooldown_ticks;
         let c = &self.config.carnivores;
         let h = &self.config.herbivores;
         let (hunter, prey) = (&self.animals.items[i], &self.animals.items[j]);
@@ -265,7 +327,7 @@ impl World {
         self.unified.cooldown.insert(hunter_id, cooldown);
         self.unified.debug.bites += 1;
         let prey = &mut self.animals.items[j];
-        let damage = if prey.defense_active { 2.5 } else { 5. };
+        let damage = bite_damage(u, value, prey.defense_active) as f32;
         let before = prey.hp;
         prey.hp = (before - damage).max(0.);
         if before > 0. && prey.hp <= 0. {
@@ -276,6 +338,21 @@ impl World {
             }
         }
         Ok(())
+    }
+}
+
+/// HP a bite takes: `max_bite_damage` x value (or the fixed 5), halved against a prey that
+/// stands its ground.
+fn bite_damage(u: &UnifiedBodySettings, value: f64, defended: bool) -> f64 {
+    let full = if u.max_bite_damage > 0. {
+        (u.max_bite_damage * value).max(0.01)
+    } else {
+        5.
+    };
+    if defended {
+        full / 2.
+    } else {
+        full
     }
 }
 
