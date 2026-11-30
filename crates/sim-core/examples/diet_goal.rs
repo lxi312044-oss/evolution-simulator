@@ -82,6 +82,16 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("KN needs UN<n>").prey_non_kin = true;
             }
+            // Issue #85 stage 2: PT prey toxins and counterattack; PL prey color learning.
+            "PT" | "PL" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                let u = u.expect("PT / PL need UN<n>");
+                if token == "PT" {
+                    u.prey_toxins = true;
+                } else {
+                    u.prey_color_learning = true;
+                }
+            }
             t if t.len() > 2
                 && matches!(&t[..2], "UD" | "UA")
                 && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
@@ -137,6 +147,20 @@ const LOST: [&str; 4] = [
     "herbivore_energy",
     "carnivore_nutrients",
     "carnivore_energy",
+];
+/// Issue #85 stage 2 (cumulative, by the prey's toxic trait [toxic, non-toxic]) and the
+/// number of living animals with the toxic trait.
+const STAGE2: [&str; 10] = [
+    "uni_seen_toxic",
+    "uni_seen_nontoxic",
+    "uni_refused_toxic",
+    "uni_refused_nontoxic",
+    "uni_bites_toxic",
+    "uni_bites_nontoxic",
+    "uni_toxin_dose",
+    "uni_counterattacks",
+    "uni_counter_energy",
+    "toxic_animals",
 ];
 /// Issue #85 (cumulative): one-body hunting counters.
 const UNIFIED: [&str; 13] = [
@@ -197,6 +221,7 @@ fn header() -> String {
     // Issue #85 (cumulative): one-body hunting.
     h.extend(UNIFIED.map(|k| format!("uni_{k}")));
     h.push("animal_species".into());
+    h.extend(STAGE2.map(String::from));
     h.join(",")
 }
 
@@ -268,6 +293,18 @@ fn main() {
                 .filter_map(|a| w.species.species_of(a.id))
                 .collect();
             row.push(species.len().to_string());
+            row.extend([
+                u.prey_seen[0].to_string(),
+                u.prey_seen[1].to_string(),
+                u.prey_refused[0].to_string(),
+                u.prey_refused[1].to_string(),
+                u.bites_by_toxicity[0].to_string(),
+                u.bites_by_toxicity[1].to_string(),
+                format!("{:.4}", u.toxin_dose),
+                u.counterattacks.to_string(),
+                format!("{:.3}", u.counter_energy),
+                w.toxic_animal_count().to_string(),
+            ]);
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
