@@ -21,6 +21,7 @@ fn config(margin: f64) -> SimulationConfig {
         unified: Some(UnifiedBodySettings {
             prey_margin: margin,
             bite_cooldown_ticks: 20,
+            ..Default::default()
         }),
         ..Default::default()
     });
