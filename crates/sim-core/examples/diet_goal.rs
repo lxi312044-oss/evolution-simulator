@@ -19,6 +19,7 @@
 //! Issue #83 diagnosis: NL carnivores do not learn colors; G<n> carnivore learning gain n.
 //! Issue #83 fixes: FG<n> carnivores forget learned color harm at n/10000 per tick (A);
 //! ST<n> carnivores can reproduce up to stomach fullness n % (C).
+//! HB<n> carnivores rest after a losing hunting bout of n ticks (D, hunt_bout_ticks).
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings},
@@ -50,6 +51,9 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "FG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();
                 c.carnivores.color_memory_decay_per_tick = f64::from(n) / 10000.;
+            }
+            t if t.len() > 2 && &t[..2] == "HB" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.carnivores.hunt_bout_ticks = t[2..].parse().unwrap();
             }
             t if t.len() > 2 && &t[..2] == "ST" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();
