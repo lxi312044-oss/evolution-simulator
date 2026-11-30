@@ -39,6 +39,14 @@ pub struct UnifiedDebug {
     pub toxin_dose: f64,
     pub counterattacks: u64,
     pub counter_energy: f64,
+    /// Stage 2 diagnosis, by the chooser's diet level [herbivore, omnivore, carnivore] and the
+    /// nearest eligible prey's toxic trait [toxic, non-toxic]: seen and skipped for color.
+    pub seen_by_level: [[u64; 2]; 3],
+    pub refused_by_level: [[u64; 2]; 3],
+    /// Stage 2 diagnosis: choosers at 0.3 or above whose memory holds harm for the nearest
+    /// eligible prey's color, and new chases, by the prey's toxic trait.
+    pub harm_known: [u64; 2],
+    pub hunts_started: [u64; 2],
 }
 
 /// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
@@ -262,9 +270,22 @@ impl World {
         let mut nearest = first;
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(first);
+            let level = diet_level(own);
             self.unified.debug.prey_seen[class] += 1;
+            self.unified.debug.seen_by_level[level][class] += 1;
+            let color =
+                super::animal_toxin::visible_color(self.animals.items[first].genes.body_color);
+            if level > 0
+                && self
+                    .plant_color_learning
+                    .get(&id)
+                    .is_some_and(|m| m.has_harm_for_color(color))
+            {
+                self.unified.debug.harm_known[class] += 1;
+            }
             if u.prey_color_learning && !self.unified_allows(i, first) {
                 self.unified.debug.prey_refused[class] += 1;
+                self.unified.debug.refused_by_level[level][class] += 1;
                 nearest = self
                     .unified_near(x, y)
                     .filter(|&j| eligible(self, j) && self.unified_allows(i, j))
@@ -312,6 +333,10 @@ impl World {
             .chasing
             .insert(id, self.animals.items[nearest].id);
         self.unified.debug.hunt_ticks += 1;
+        if u.prey_toxins || u.prey_color_learning {
+            let class = self.unified_toxic_class(nearest);
+            self.unified.debug.hunts_started[class] += 1;
+        }
         Some(nearest)
     }
 

@@ -82,6 +82,14 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("KN needs UN<n>").prey_non_kin = true;
             }
+            // Herbivore counterattack (Issue #54 settings): CA<n> energy n/100, CT<n> strength
+            // threshold n/100.
+            t if t.len() > 2 && &t[..2] == "CA" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.herbivores.counterattack_energy = percent(&t[1..]);
+            }
+            t if t.len() > 2 && &t[..2] == "CT" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.herbivores.counterattack_strength_threshold = percent(&t[1..]);
+            }
             // Issue #85 stage 2: PT prey toxins and counterattack; PL prey color learning.
             "PT" | "PL" => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
@@ -222,6 +230,18 @@ fn header() -> String {
     h.extend(UNIFIED.map(|k| format!("uni_{k}")));
     h.push("animal_species".into());
     h.extend(STAGE2.map(String::from));
+    for level in ["l0", "l1", "l2"] {
+        for what in ["seen", "refused"] {
+            for class in ["toxic", "nontoxic"] {
+                h.push(format!("uni_{what}_{level}_{class}"));
+            }
+        }
+    }
+    for what in ["harm_known", "hunts_started"] {
+        for class in ["toxic", "nontoxic"] {
+            h.push(format!("uni_{what}_{class}"));
+        }
+    }
     h.join(",")
 }
 
@@ -305,6 +325,14 @@ fn main() {
                 format!("{:.3}", u.counter_energy),
                 w.toxic_animal_count().to_string(),
             ]);
+            for level in 0..3 {
+                for counts in [u.seen_by_level[level], u.refused_by_level[level]] {
+                    row.extend(counts.map(|n| n.to_string()));
+                }
+            }
+            for counts in [u.harm_known, u.hunts_started] {
+                row.extend(counts.map(|n| n.to_string()));
+            }
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
