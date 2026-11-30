@@ -169,6 +169,7 @@ fn header() -> String {
     h.extend(CARNIVORE_LOG.map(|k| format!("carn_{k}")));
     h.extend(["lineage_count", "lineage_unknown"].map(String::from));
     h.extend((0..30).map(|b| format!("lineage_founded_k{b}")));
+    h.extend(["carn_bouts_completed", "carn_bouts_rested"].map(String::from));
     h.join(",")
 }
 
@@ -256,6 +257,10 @@ fn main() {
             let l = w.carnivore_lineage_json();
             row.extend([l["lineages"].to_string(), l["unknown"].to_string()]);
             row.extend((0..30).map(|b| l["founded_bins"][b].to_string()));
+            row.extend([
+                w.defense.hunt_bouts_completed.to_string(),
+                w.defense.hunt_bouts_rested.to_string(),
+            ]);
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
