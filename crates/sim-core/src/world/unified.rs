@@ -67,6 +67,9 @@ pub struct UnifiedDebug {
     /// G3 (observation): kills by the prey's mimicry group at the last census, by carnivores
     /// (two-body world) or hunters (one-body world).
     pub kills_by_group: [u64; 3],
+    /// H1 (observation): bites (with the kill meal) from which the hunter ate but received no
+    /// toxin, by the prey's inherited toxic trait [toxic, non-toxic].
+    pub safe_bites: [u64; 2],
 }
 
 /// E1 (observation): the Issue #76 mimicry indicators with the predators of this world:
@@ -743,9 +746,11 @@ impl World {
         let (learn, separate) = (u.prey_color_learning, u.prey_memory_separate);
         let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
         let (eaten, _) = take(self, bite_n, bite_e)?;
+        let (mut meal_eaten, mut meal_dose) = (eaten, 0.);
         if u.prey_toxins {
             let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn, separate);
             self.unified.debug.toxin_dose += dose;
+            meal_dose += dose;
         }
         let hunter_id = self.animals.items[i].id;
         self.unified.cooldown.insert(hunter_id, cooldown);
@@ -774,10 +779,31 @@ impl World {
             if bonus_n > 0. || bonus_e > 0. {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
                 let (eaten, _) = take(self, bonus_n, bonus_e)?;
+                meal_eaten += eaten;
                 if u.prey_toxins {
                     let dose =
                         self.unified_transfer_toxin(j, i, body_before, eaten, learn, separate);
                     self.unified.debug.toxin_dose += dose;
+                    meal_dose += dose;
+                }
+            }
+        }
+        // H1 (observation): a meal without toxin.
+        if u.prey_toxins && meal_eaten > 0. && meal_dose <= 0. {
+            let class = self.unified_toxic_class(j);
+            self.unified.debug.safe_bites[class] += 1;
+            // H1: safe evidence for the prey's color (the plant rule).
+            if u.prey_safe_meal_relief > 0. {
+                let memory = if separate {
+                    self.unified.prey_memory.get_mut(&hunter_id)
+                } else {
+                    self.plant_color_learning.get_mut(&hunter_id)
+                };
+                if let Some(memory) = memory {
+                    memory.relieve_safe_meal(
+                        super::animal_toxin::visible_color(prey_color),
+                        u.prey_safe_meal_relief,
+                    );
                 }
             }
         }

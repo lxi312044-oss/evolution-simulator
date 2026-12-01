@@ -86,6 +86,11 @@ fn config_for(arm: &str) -> SimulationConfig {
             }
             // Herbivore counterattack (Issue #54 settings): CA<n> energy n/100, CT<n> strength
             // threshold n/100.
+            // PR<n>: prey safe-meal relief n/100 (H1).
+            t if t.len() > 2 && &t[..2] == "PR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("PR<n> needs UN<n>").prey_safe_meal_relief = percent(&t[1..]);
+            }
             // PG<n>: prey memory learning gain n (stage 2 F1, needs PS).
             t if t.len() > 2 && &t[..2] == "PG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
@@ -286,6 +291,8 @@ fn header() -> String {
     // G3 (observation): kills by group, founder lineages, color variance explained by toxicity.
     h.extend(GROUPS.map(|g| format!("mim_kills_{g}")));
     h.extend(["founder_lineages", "color_toxicity_r2"].map(String::from));
+    // H1 (observation): meals without toxin by the prey's toxic trait.
+    h.extend(["uni_safe_bites_toxic", "uni_safe_bites_nontoxic"].map(String::from));
     h.join(",")
 }
 
@@ -404,6 +411,7 @@ fn main() {
             row.extend(w.unified.debug.kills_by_group.map(|n| n.to_string()));
             row.push(w.founder_lineages().to_string());
             row.push(opt(w.color_toxicity_r2()));
+            row.extend(w.unified.debug.safe_bites.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
