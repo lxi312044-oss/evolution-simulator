@@ -286,6 +286,8 @@ fn header() -> String {
     // G3 (observation): kills by group, founder lineages, color variance explained by toxicity.
     h.extend(GROUPS.map(|g| format!("mim_kills_{g}")));
     h.extend(["founder_lineages", "color_toxicity_r2"].map(String::from));
+    // H1 (observation): meals without toxin by the prey's toxic trait.
+    h.extend(["uni_safe_bites_toxic", "uni_safe_bites_nontoxic"].map(String::from));
     h.join(",")
 }
 
@@ -404,6 +406,7 @@ fn main() {
             row.extend(w.unified.debug.kills_by_group.map(|n| n.to_string()));
             row.push(w.founder_lineages().to_string());
             row.push(opt(w.color_toxicity_r2()));
+            row.extend(w.unified.debug.safe_bites.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
