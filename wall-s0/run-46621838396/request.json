@@ -1,0 +1,3 @@
+{"name":"wall-s0","check":true,
+ "builds":[{"id":"w","sha":"5627d5e54bd355bae33d8ec3aefa85b43138cecb","example":"diet_goal"}],
+ "runs":[{"build":"w","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_PR20_CP20_CS20"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
