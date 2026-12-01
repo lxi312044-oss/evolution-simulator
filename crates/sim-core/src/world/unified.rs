@@ -126,6 +126,9 @@ pub struct UnifiedBook {
     /// G3 (observation): the founder (an animal present at the start, or born from a
     /// carnivore) each living animal descends from; absent = itself.
     pub(super) founder: BTreeMap<EntityId, EntityId>,
+    /// Stage 3 (observation): for each living hunter (diet value 0.3 or above), the tick its
+    /// hunter lineage was founded (birth of a hunter to a non-hunter parent); absent = 0.
+    pub(super) hunter_lineage: BTreeMap<EntityId, u64>,
     pub debug: UnifiedDebug,
 }
 
@@ -194,6 +197,42 @@ impl World {
         // G3 (observation): lineage of founders.
         let founder = self.unified.founder.get(&parent).copied().unwrap_or(parent);
         self.unified.founder.insert(child, founder);
+    }
+
+    /// Stage 3 (observation): record the hunter lineage of a newborn (after its diet value
+    /// is set). A hunter born to a hunter keeps the parent's founding tick; a hunter born to a
+    /// non-hunter founds a lineage now.
+    pub(super) fn unified_record_hunter_lineage(&mut self, child: EntityId, parent: EntityId) {
+        let value = |w: &World, id| w.diet_value(id, false).unwrap_or(0.);
+        if value(self, child) < 0.3 {
+            return;
+        }
+        let founded = if value(self, parent) >= 0.3 {
+            self.unified
+                .hunter_lineage
+                .get(&parent)
+                .copied()
+                .unwrap_or(0)
+        } else {
+            self.tick
+        };
+        self.unified.hunter_lineage.insert(child, founded);
+    }
+
+    /// Stage 3 (observation): living hunters (diet value 0.3 or above) by the founding tick of
+    /// their lineage, in 1000-Tick bins (the last bin holds 30000 and later).
+    pub fn hunter_lineage_histogram(&self) -> [u64; 31] {
+        let mut bins = [0u64; 31];
+        if self.config.diet_gene.is_none() {
+            return bins;
+        }
+        for a in &self.animals.items {
+            if self.diet_value(a.id, false).unwrap_or(0.) >= 0.3 {
+                let founded = self.unified.hunter_lineage.get(&a.id).copied().unwrap_or(0);
+                bins[((founded / 1000) as usize).min(30)] += 1;
+            }
+        }
+        bins
     }
 
     /// G3 (observation): number of founder lineages among living animals.

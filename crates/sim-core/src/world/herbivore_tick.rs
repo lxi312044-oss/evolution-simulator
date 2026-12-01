@@ -1186,6 +1186,7 @@ impl World {
             self.plant_color_learning.remove(&a.id);
             self.unified.prey_memory.remove(&a.id);
             self.unified.founder.remove(&a.id);
+            self.unified.hunter_lineage.remove(&a.id);
             self.hungry_color_recovery.remove(&a.id);
             self.diet.remove(a.id);
             self.risk.remove(a.id);
@@ -1796,6 +1797,8 @@ impl World {
             // Issue #85 (opt-in, stage 1d b): remember the parent for kin recognition.
             self.unified_record_birth(id, parent_id);
             self.diet_record_birth(parent_id, false, id, child_diet, false);
+            // Stage 3 (observation): hunter lineage of the newborn.
+            self.unified_record_hunter_lineage(id, parent_id);
             self.record_energy(
                 id,
                 "birth",
