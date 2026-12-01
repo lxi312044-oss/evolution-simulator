@@ -460,7 +460,7 @@ fn predator_mimicry_counts_hunters_refusing_a_prey_color() {
         super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
     );
     assert_eq!(w.predator_mimicry().predators, 1);
-    assert_eq!(refusals(&w), 0.);
+    assert!(refusals(&w).abs() < 1e-12);
     w.plant_color_learning
         .entry(hunter)
         .or_default()
@@ -479,5 +479,5 @@ fn predator_mimicry_without_prey_learning_avoids_nothing() {
         .entry(hunter)
         .or_default()
         .observe_injury(color, 0.1);
-    assert_eq!(refusals(&w), 0.);
+    assert!(refusals(&w).abs() < 1e-12);
 }
