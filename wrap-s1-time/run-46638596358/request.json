@@ -1,0 +1,5 @@
+{"name":"wrap-s1-time","check":false,
+ "builds":[{"id":"s0","sha":"5627d5e54bd355bae33d8ec3aefa85b43138cecb","example":"diet_goal"},
+           {"id":"s1","sha":"a406cb29f8a5996b0684eb4fc8a40f4a9258e75d","example":"diet_goal"}],
+ "runs":[{"build":"s0","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400"],"seeds":[90001,90002,90003],"ticks":20000,"extra":["500"]},
+         {"build":"s1","arms":["DE_H20_M15_K50_RK","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400"],"seeds":[90001,90002,90003],"ticks":20000,"extra":["500"]}]}
