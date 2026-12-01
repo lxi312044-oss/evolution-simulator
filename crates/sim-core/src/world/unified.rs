@@ -885,6 +885,8 @@ impl World {
         let (prey_x, prey_y, killed) = (prey.x, prey.y, before > 0. && prey.hp <= 0.);
         self.edge_attack(prey_x, prey_y, killed);
         if killed {
+            // Issue #89 stage 0 (observation): the death's cause.
+            self.death_mark_killed(self.animals.items[j].id);
             self.unified.debug.kills += 1;
             self.unified.debug.kills_by_group[group] += 1;
             self.unified.chasing.remove(&hunter_id);

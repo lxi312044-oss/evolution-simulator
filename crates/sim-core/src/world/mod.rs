@@ -6,6 +6,7 @@ pub use state::{SpontaneousGermination, World};
 
 mod animal_toxin;
 mod behavior;
+mod carcass;
 mod carnivore_tick;
 mod diet;
 mod edge;
@@ -21,6 +22,7 @@ mod unified;
 mod unified_test;
 #[cfg(test)]
 mod wrap_test;
+pub use carcass::DeathBook;
 pub use diet::DietBook;
 pub use edge::{EdgeBook, EdgeCensus, EdgeSoil, EDGE_BAND};
 pub use energy::EnergyTrace;

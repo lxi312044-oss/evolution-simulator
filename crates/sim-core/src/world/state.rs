@@ -50,6 +50,8 @@ pub struct World {
     pub unified: super::UnifiedBook,
     /// Issue #87 stage 0: what happens near the walls (observation only, not audited).
     pub edge: super::EdgeBook,
+    /// Issue #89 stage 0: deaths by cause (observation only, not audited).
+    pub death_causes: super::DeathBook,
     /// Issue #80 (opt-in): where each herbivore last saw a carnivore; empty unless
     /// `herbivore_risk` is set.
     pub(super) herbivore_danger:
@@ -163,6 +165,7 @@ impl World {
             risk: super::RiskBook::default(),
             unified: super::UnifiedBook::default(),
             edge: super::EdgeBook::default(),
+            death_causes: super::DeathBook::default(),
             herbivore_danger: Default::default(),
             carnivore_retreats: std::collections::BTreeMap::new(),
             carnivore_hunt_bouts: std::collections::BTreeMap::new(),

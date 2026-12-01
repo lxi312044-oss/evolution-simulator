@@ -695,6 +695,10 @@ impl World {
                         let (prey_x, prey_y) = (self.animals.items[j].x, self.animals.items[j].y);
                         let killed = hp_before > 0. && self.animals.items[j].hp <= 0.;
                         self.edge_attack(prey_x, prey_y, killed);
+                        if killed {
+                            // Issue #89 stage 0 (observation): the death's cause.
+                            self.death_mark_killed(self.animals.items[j].id);
+                        }
                         let h = &self.config.herbivores;
                         // Any bitten herbivore fights back, standing ground or not (Issue 54).
                         let strength = {

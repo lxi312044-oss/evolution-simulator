@@ -365,6 +365,10 @@ fn header() -> String {
     for what in ["cells", "soil_n", "detritus_n"] {
         h.extend(["edge", "interior"].map(|z| format!("wall_{what}_{z}")));
     }
+    // Issue #89 stage 0 (observation): deaths by cause and toxic trait (cumulative).
+    for cause in ["predation", "age", "other"] {
+        h.extend(["toxic", "nontoxic"].map(|c| format!("death_{cause}_{c}")));
+    }
     h.join(",")
 }
 
@@ -521,6 +525,9 @@ fn main() {
                     .chain(soil.detritus)
                     .map(|x| format!("{x:.3}")),
             );
+            for counts in w.death_causes.by_cause {
+                row.extend(counts.map(|n| n.to_string()));
+            }
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

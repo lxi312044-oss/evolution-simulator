@@ -1194,6 +1194,8 @@ impl World {
                 trace.record(self.tick,&self.animals.items[i],&self.resources,
                     "pre_removal",None,serde_json::json!({"trigger":if self.animals.items[i].hp<=0. {"hp_nonpositive"} else {"age_limit"}}));
             }
+            // Issue #89 stage 0 (observation): the death's cause.
+            self.death_record(i);
             let last_index = self.animals.items.len() - 1;
             if i != last_index {
                 let moved = self.animals.items[last_index].id;
