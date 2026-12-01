@@ -1,4 +1,4 @@
-{"name":"unified-f1","check":true,
- "builds":[{"id":"u","sha":"bae69e81673ca298f3096e4439becf021470e1f9","example":"diet_goal"}],
- "runs":[{"build":"u","arms":["DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_CA50_CT70","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_CA50_CT70"],
+{"name":"unified-g3","check":true,
+ "builds":[{"id":"u","sha":"c817916e50dcdbed569b459b27a83fd4ccf2cc8a","example":"diet_goal"}],
+ "runs":[{"build":"u","arms":["std","DE_H20_M15_K50_RK","DE_H20_M15_K50_RK_NL","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400"],
           "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
