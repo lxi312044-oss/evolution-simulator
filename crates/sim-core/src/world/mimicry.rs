@@ -84,14 +84,14 @@ impl World {
         super::animal_toxin::visible_color(self.animals.items[index].genes.body_color)
     }
 
-    fn defended_colors(&self) -> Vec<u32> {
+    pub(super) fn defended_colors(&self) -> Vec<u32> {
         (0..self.animals.items.len())
             .filter(|&i| self.herbivore_toxin_stock(self.animals.items[i].id) >= DEFENDED_STOCK)
             .map(|i| self.herbivore_visible_color(i))
             .collect()
     }
 
-    fn mimicry_groups(&self, defended: &[u32]) -> Vec<usize> {
+    pub(super) fn mimicry_groups(&self, defended: &[u32]) -> Vec<usize> {
         (0..self.animals.items.len())
             .map(|i| {
                 group(
@@ -139,6 +139,17 @@ impl World {
                 .collect();
         }
         self.mimicry.defended_colors = defended;
+    }
+
+    /// Issue #85 (observation): group of animal `id` at the last census (only kept while the
+    /// choice-scene observation is on).
+    pub(super) fn mimicry_census_group(&self, id: crate::entity::EntityId) -> Option<usize> {
+        self.mimicry.census_groups.get(&id).map(|&g| usize::from(g))
+    }
+
+    /// Issue #85 (observation): carnivore choice scenes and color skips per group.
+    pub(super) fn mimicry_choice_counts(&self) -> ([u64; 3], [u64; 3]) {
+        (self.mimicry.choice_first, self.mimicry.choice_skipped)
     }
 
     /// Issue #76 (revised M1): turn on the choice-scene observation. Observation only.

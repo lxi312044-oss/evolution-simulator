@@ -57,6 +57,30 @@ pub struct UnifiedDebug {
     pub seen_strength: [u64; 2],
     pub refused_strength: [u64; 2],
     pub bites_strength: [u64; 2],
+    /// E1 (the Issue #76 ruler with hunters, value 0.3 or above, as predators): bites by the
+    /// prey's mimicry group [defended, mimic, other] at the last census, and choice scenes
+    /// (a hunter sees both a mimic and an other eligible prey) by the nearest prey's group,
+    /// and of those, scenes where its color was refused.
+    pub attacks_by_group: [u64; 3],
+    pub choice_first: [u64; 3],
+    pub choice_skipped: [u64; 3],
+}
+
+/// E1 (observation): the Issue #76 mimicry indicators with the predators of this world:
+/// carnivores in the two-body world, hunters (diet value 0.3 or above) in the one-body world.
+#[derive(Debug, Default, Clone)]
+pub struct PredatorMimicry {
+    pub predators: usize,
+    pub counts: [u64; 3],
+    /// Per group, the mean over its members of the share of predators whose color memory
+    /// refuses that member's color.
+    pub avoided: [Option<f64>; 3],
+    pub attacks: [u64; 3],
+    pub exposure: [u64; 3],
+    pub mimic_share: Option<f64>,
+    pub mean_distance: Option<f64>,
+    pub choice_first: [u64; 3],
+    pub choice_skipped: [u64; 3],
 }
 
 /// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
@@ -278,6 +302,25 @@ impl World {
             .unified_near(x, y)
             .filter(|&j| eligible(self, j))
             .min_by(by_distance)?;
+        // E1 (observation): choice scenes for hunters at 0.3 or above.
+        if diet_level(own) > 0 {
+            let mut seen = [false; 3];
+            for j in self.unified_near(x, y).filter(|&j| eligible(self, j)) {
+                if let Some(g) = self.mimicry_census_group(self.animals.items[j].id) {
+                    seen[g] = true;
+                }
+            }
+            if seen[1] && seen[2] {
+                if let Some(g) = self.mimicry_census_group(self.animals.items[first].id) {
+                    self.unified.debug.choice_first[g] += 1;
+                    if u.prey_color_learning
+                        && !self.unified_allows(i, first, u.prey_memory_separate)
+                    {
+                        self.unified.debug.choice_skipped[g] += 1;
+                    }
+                }
+            }
+        }
         // Stage 2: the nearest prey whose color the hunter's memory allows.
         let mut nearest = first;
         if u.prey_toxins || u.prey_color_learning {
@@ -469,6 +512,13 @@ impl World {
 
     /// Whether hunter `i`'s color memory allows prey `j` at its current hunger (stage 2).
     fn unified_allows(&self, i: usize, j: usize, separate: bool) -> bool {
+        let color = super::animal_toxin::visible_color(self.animals.items[j].genes.body_color);
+        self.unified_allows_color(i, color, separate)
+    }
+
+    /// Whether hunter `i`'s color memory allows a prey of visible color `color` at its
+    /// current hunger.
+    fn unified_allows_color(&self, i: usize, color: u32, separate: bool) -> bool {
         let h = &self.config.herbivores;
         let hunter = &self.animals.items[i];
         let Some(memory) = self.unified_prey_memory(hunter.id, separate) else {
@@ -476,10 +526,72 @@ impl World {
         };
         let capacity = f64::from(hunter.genes.adult_max_hp) * h.max_energy_per_hp;
         let fraction = self.resources.energy_balance(hunter.reserve).unwrap_or(0.) / capacity;
-        memory.allows(
-            super::animal_toxin::visible_color(self.animals.items[j].genes.body_color),
-            fraction,
-        )
+        memory.allows(color, fraction)
+    }
+
+    /// E1 (observation): the Issue #76 mimicry indicators with this world's predators.
+    /// Groups, exposure, mimic share and distance come from the Issue #72 census; in the
+    /// one-body world the avoidance, attacks and choice scenes are those of hunters (diet value
+    /// 0.3 or above; a hunter never counts itself), and hunters without prey color learning
+    /// avoid nothing.
+    pub fn predator_mimicry(&self) -> PredatorMimicry {
+        let m = self.mimicry_value();
+        let u64s = |k: &str| {
+            let v = &m[k];
+            [0, 1, 2].map(|g| v[super::mimicry::GROUPS[g]].as_u64().unwrap_or(0))
+        };
+        let mut out = PredatorMimicry {
+            counts: u64s("counts"),
+            exposure: u64s("individual_ticks"),
+            mimic_share: m["mimic_share_of_undefended"].as_f64(),
+            mean_distance: m["mean_distance_to_defended"].as_f64(),
+            ..Default::default()
+        };
+        let Some(u) = self.unified_settings() else {
+            out.predators = self.carnivores.len();
+            out.attacks = u64s("attacks");
+            out.avoided =
+                [0, 1, 2].map(|g| m["avoided_by_carnivores"][super::mimicry::GROUPS[g]].as_f64());
+            (out.choice_first, out.choice_skipped) = self.mimicry_choice_counts();
+            return out;
+        };
+        let hunters: Vec<usize> = (0..self.animals.items.len())
+            .filter(|&i| {
+                diet_level(
+                    self.diet_value(self.animals.items[i].id, false)
+                        .unwrap_or(0.),
+                ) > 0
+            })
+            .collect();
+        out.predators = hunters.len();
+        out.attacks = self.unified.debug.attacks_by_group;
+        out.choice_first = self.unified.debug.choice_first;
+        out.choice_skipped = self.unified.debug.choice_skipped;
+        let groups = self.mimicry_groups(&self.defended_colors());
+        let mut avoided = [0f64; 3];
+        for (j, &g) in groups.iter().enumerate() {
+            let others = hunters.iter().filter(|&&i| i != j).count();
+            if others == 0 {
+                continue;
+            }
+            let refusing = if u.prey_color_learning {
+                let color =
+                    super::animal_toxin::visible_color(self.animals.items[j].genes.body_color);
+                hunters
+                    .iter()
+                    .filter(|&&i| {
+                        i != j && !self.unified_allows_color(i, color, u.prey_memory_separate)
+                    })
+                    .count()
+            } else {
+                0
+            };
+            avoided[g] += refusing as f64 / others as f64;
+        }
+        out.avoided = [0, 1, 2].map(|g| {
+            (out.counts[g] > 0 && !hunters.is_empty()).then(|| avoided[g] / out.counts[g] as f64)
+        });
+        out
     }
 
     /// Pay animal `i`'s upkeep of fangs and muscles for this tick (stage 1b).
@@ -591,6 +703,8 @@ impl World {
         let hunter_id = self.animals.items[i].id;
         self.unified.cooldown.insert(hunter_id, cooldown);
         self.unified.debug.bites += 1;
+        let group = self.mimicry_attack_group(j);
+        self.unified.debug.attacks_by_group[group] += 1;
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(j);
             self.unified.debug.bites_by_toxicity[class] += 1;
