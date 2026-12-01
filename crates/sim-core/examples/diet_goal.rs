@@ -84,6 +84,11 @@ fn config_for(arm: &str) -> SimulationConfig {
             }
             // Herbivore counterattack (Issue #54 settings): CA<n> energy n/100, CT<n> strength
             // threshold n/100.
+            // PG<n>: prey memory learning gain n (stage 2 F1, needs PS).
+            t if t.len() > 2 && &t[..2] == "PG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("PG<n> needs UN<n>").prey_learning_gain = t[2..].parse().unwrap();
+            }
             t if t.len() > 2 && &t[..2] == "CA" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 c.herbivores.counterattack_energy = percent(&t[1..]);
             }

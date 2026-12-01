@@ -914,6 +914,8 @@ impl World {
                 } else {
                     None
                 };
+                // Issue #85 stage 2 (F1): the prey memory may learn more strongly.
+                let prey_gain = unified.as_ref().map_or(0., |u| u.prey_learning_gain);
                 let load_zero = animal.toxin_load;
                 let result = crate::toxin::advance_burden(
                     animal.toxin_load,
@@ -942,12 +944,22 @@ impl World {
                             );
                         }
                         if let Some(memory) = prey_memory.as_deref_mut() {
-                            memory.observe_damage(
-                                toxin_type,
-                                load,
-                                step.remaining_load,
-                                step.damage,
-                            );
+                            if prey_gain > 0. {
+                                memory.observe_damage_with_gain(
+                                    toxin_type,
+                                    load,
+                                    step.remaining_load,
+                                    step.damage,
+                                    prey_gain,
+                                );
+                            } else {
+                                memory.observe_damage(
+                                    toxin_type,
+                                    load,
+                                    step.remaining_load,
+                                    step.damage,
+                                );
+                            }
                         }
                         self.diagnostics.toxin_clearance_total += step.cleared;
                         self.diagnostics.resistance_prevented_damage_total += step.prevented_damage;
@@ -969,7 +981,17 @@ impl World {
                     memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
                 }
                 if let Some(memory) = prey_memory {
-                    memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
+                    if prey_gain > 0. {
+                        memory.observe_damage_with_gain(
+                            0,
+                            load_zero,
+                            result.remaining_load,
+                            result.damage,
+                            prey_gain,
+                        );
+                    } else {
+                        memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
+                    }
                 }
                 self.diagnostics.toxin_clearance_total += result.cleared;
                 self.diagnostics.resistance_prevented_damage_total += result.prevented_damage;

@@ -135,6 +135,12 @@ pub struct UnifiedBodySettings {
     /// Needs prey_color_learning.
     #[serde(skip_serializing_if = "is_false")]
     pub prey_memory_separate: bool,
+    /// Stage 2 (F1): multiplier on the toxin harm written into the separate prey memory, and
+    /// on its per-color upper limit, as `animal_toxin.carnivore_learning_gain` does for
+    /// carnivores. Counterattack harm is not multiplied (as for carnivores). 0 = not used.
+    /// Needs prey_memory_separate.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub prey_learning_gain: f64,
 }
 
 impl Default for UnifiedBodySettings {
@@ -151,6 +157,7 @@ impl Default for UnifiedBodySettings {
             prey_toxins: false,
             prey_color_learning: false,
             prey_memory_separate: false,
+            prey_learning_gain: 0.,
         }
     }
 }
@@ -1289,6 +1296,8 @@ impl SimulationConfig {
                     || (u.prey_non_kin && u.prey_other_species)
                     || (u.prey_color_learning && !self.herbivores.color_learning_enabled)
                     || (u.prey_memory_separate && !u.prey_color_learning)
+                    || !(0.0..=10000.0).contains(&u.prey_learning_gain)
+                    || (u.prey_learning_gain > 0. && !u.prey_memory_separate)
                 {
                     return Err(concat!(
                         "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
@@ -1297,7 +1306,8 @@ impl SimulationConfig {
                         "牙のコストは0〜1、種の食性の差は0〜1（prey_other_species と一緒に）で指定し、",
                         "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。",
                         "獲物の色の学習には草食の色学習（herbivores.color_learning_enabled）が必要です。",
-                        "獲物の記憶を分ける設定（prey_memory_separate）には獲物の色の学習（prey_color_learning）が必要です。"
+                        "獲物の記憶を分ける設定（prey_memory_separate）には獲物の色の学習（prey_color_learning）が必要です。",
+                        "獲物の学習の強さ（prey_learning_gain）は0から10000で、獲物の記憶を分ける設定（prey_memory_separate）と一緒に使ってください。"
                     )
                     .into());
                 }
