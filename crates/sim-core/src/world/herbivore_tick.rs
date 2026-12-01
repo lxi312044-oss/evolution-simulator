@@ -1425,14 +1425,36 @@ impl World {
             self.diagnostics.phase24_repro_stomach_n_total += stomach_n_now;
             // Local food is counted by actual plant accounts, not global plant count.
             let r2 = h.reproduction_food_radius * h.reproduction_food_radius;
-            for plant in &self.plants.items {
-                let (dx, dy) = g.delta(a.x, a.y, plant.x, plant.y);
-                if dx * dx + dy * dy <= r2 {
-                    self.diagnostics.phase24_repro_local_plant_count_total += 1;
-                    self.diagnostics.phase24_repro_local_plant_n_total +=
-                        self.resources.nutrient_balance(plant.body).unwrap_or(0.);
-                    self.diagnostics.phase24_repro_local_plant_e_total +=
-                        self.resources.energy_balance(plant.reserve).unwrap_or(0.);
+            if g.wrap {
+                // Issue #87 stage 1: the same sums from the plant grid (nearby cells only);
+                // scanning every plant with the seam-aware distance is several times slower.
+                let (plants, resources, d) = (&self.plants, &self.resources, &mut self.diagnostics);
+                self.plant_grid.for_each_within(
+                    plants,
+                    a.x,
+                    a.y,
+                    h.reproduction_food_radius,
+                    |j| {
+                        let plant = &plants.items[j];
+                        d.phase24_repro_local_plant_count_total += 1;
+                        d.phase24_repro_local_plant_n_total +=
+                            resources.nutrient_balance(plant.body).unwrap_or(0.);
+                        d.phase24_repro_local_plant_e_total +=
+                            resources.energy_balance(plant.reserve).unwrap_or(0.);
+                    },
+                );
+            } else {
+                // Without wrap: exactly the loop as before (plain differences, every plant).
+                for plant in &self.plants.items {
+                    let dx = plant.x - a.x;
+                    let dy = plant.y - a.y;
+                    if dx * dx + dy * dy <= r2 {
+                        self.diagnostics.phase24_repro_local_plant_count_total += 1;
+                        self.diagnostics.phase24_repro_local_plant_n_total +=
+                            self.resources.nutrient_balance(plant.body).unwrap_or(0.);
+                        self.diagnostics.phase24_repro_local_plant_e_total +=
+                            self.resources.energy_balance(plant.reserve).unwrap_or(0.);
+                    }
                 }
             }
             let energy_bad = e < emax * h.reproduction_min_energy_fraction;

@@ -150,6 +150,44 @@ impl PlantGrid {
         )
     }
 
+    /// Calls `f` with the index of every plant within `radius` of (x, y), cell by cell.
+    pub fn for_each_within(
+        &self,
+        plants: &PlantStore,
+        x: f32,
+        y: f32,
+        radius: f32,
+        mut f: impl FnMut(usize),
+    ) {
+        let (w, h) = self.size();
+        let cols = axis_cells(
+            x - radius,
+            x + radius,
+            self.cell_width,
+            self.columns,
+            self.wrap,
+        );
+        let rows = axis_cells(
+            y - radius,
+            y + radius,
+            self.cell_height,
+            self.rows,
+            self.wrap,
+        );
+        for r in rows {
+            for c in cols.clone() {
+                for &i in &self.buckets[r * self.columns + c] {
+                    let plant = &plants.items[i];
+                    let dx = axis_delta(x, plant.x, w, self.wrap);
+                    let dy = axis_delta(y, plant.y, h, self.wrap);
+                    if dx * dx + dy * dy <= radius * radius {
+                        f(i);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn count_within(&self, plants: &PlantStore, x: f32, y: f32, radius: f32) -> usize {
         let (w, h) = self.size();
         let cols = axis_cells(
