@@ -475,6 +475,7 @@ impl World {
         let types = type_count(&self.config.toxin);
         let color = visible_color(self.animals.items[prey].genes.body_color);
         let (prey_id, hunter_id) = (self.animals.items[prey].id, self.animals.items[hunter].id);
+        let class = usize::from(!self.herbivore_is_toxic(prey_id));
         let mut total = 0.;
         for kind in 0..types {
             let p = &mut self.animals.items[prey];
@@ -520,6 +521,8 @@ impl World {
             }
             self.animal_toxins.transferred_produced[kind] += produced;
             self.animal_toxins.transferred_residual[kind] += residual;
+            self.unified.debug.dose_split[class][0] += produced;
+            self.unified.debug.dose_split[class][1] += residual;
             total += dose;
         }
         total

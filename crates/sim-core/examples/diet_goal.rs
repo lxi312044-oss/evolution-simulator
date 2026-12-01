@@ -242,6 +242,24 @@ fn header() -> String {
             h.push(format!("uni_{what}_{class}"));
         }
     }
+    for class in ["toxic", "nontoxic"] {
+        for source in ["made", "plant"] {
+            h.push(format!("uni_dose_{class}_{source}"));
+        }
+    }
+    for what in ["seen", "refused", "bites"] {
+        for class in ["strong", "weak"] {
+            h.push(format!("uni_{what}_{class}"));
+        }
+    }
+    h.extend(
+        [
+            "nontoxic_near_toxic_color",
+            "nontoxic_toxic_color_distance",
+            "toxic_near_nontoxic_color",
+        ]
+        .map(String::from),
+    );
     h.join(",")
 }
 
@@ -333,6 +351,16 @@ fn main() {
             for counts in [u.harm_known, u.hunts_started] {
                 row.extend(counts.map(|n| n.to_string()));
             }
+            for split in u.dose_split {
+                row.extend(split.map(|x| format!("{x:.4}")));
+            }
+            for counts in [u.seen_strength, u.refused_strength, u.bites_strength] {
+                row.extend(counts.map(|n| n.to_string()));
+            }
+            row.extend(
+                w.toxic_color_overlap(0.25)
+                    .map(|x| x.map_or(String::new(), |x| format!("{x:.4}"))),
+            );
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

@@ -47,6 +47,15 @@ pub struct UnifiedDebug {
     /// eligible prey's color, and new chases, by the prey's toxic trait.
     pub harm_known: [u64; 2],
     pub hunts_started: [u64; 2],
+    /// Stage 2 diagnosis: toxin moved to hunters by the prey's toxic trait [toxic, non-toxic]
+    /// and its source [made by the prey, from plants].
+    pub dose_split: [[f64; 2]; 2],
+    /// Stage 2 diagnosis, by the prey's strength [strong, weak] (aggression x hp / 60 at or
+    /// above herbivores.counterattack_strength_threshold): nearest eligible prey seen and
+    /// skipped for color by choosers at 0.3 or above, and bites.
+    pub seen_strength: [u64; 2],
+    pub refused_strength: [u64; 2],
+    pub bites_strength: [u64; 2],
 }
 
 /// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
@@ -271,8 +280,12 @@ impl World {
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(first);
             let level = diet_level(own);
+            let strength = self.unified_strength_class(first);
             self.unified.debug.prey_seen[class] += 1;
             self.unified.debug.seen_by_level[level][class] += 1;
+            if level > 0 {
+                self.unified.debug.seen_strength[strength] += 1;
+            }
             let color =
                 super::animal_toxin::visible_color(self.animals.items[first].genes.body_color);
             if level > 0
@@ -286,6 +299,9 @@ impl World {
             if u.prey_color_learning && !self.unified_allows(i, first) {
                 self.unified.debug.prey_refused[class] += 1;
                 self.unified.debug.refused_by_level[level][class] += 1;
+                if level > 0 {
+                    self.unified.debug.refused_strength[strength] += 1;
+                }
                 nearest = self
                     .unified_near(x, y)
                     .filter(|&j| eligible(self, j) && self.unified_allows(i, j))
@@ -347,6 +363,45 @@ impl World {
             .iter()
             .filter(|a| self.herbivore_is_toxic(a.id))
             .count()
+    }
+
+    /// 0 if animal `j` is strong enough to counterattack, else 1 (stage 2 observation).
+    fn unified_strength_class(&self, j: usize) -> usize {
+        let p = &self.animals.items[j];
+        let strength = f64::from(p.genes.aggression) * f64::from(p.genes.adult_max_hp) / 60.;
+        usize::from(strength < self.config.herbivores.counterattack_strength_threshold)
+    }
+
+    /// Observation (stage 2): how far apart the visible colors of living animals with and
+    /// without the toxic trait are. Returns the share of non-toxic animals whose color is within
+    /// `radius` of some toxic animal's color, the mean distance from a non-toxic animal's color
+    /// to the nearest toxic one, and the share of toxic animals within `radius` of some
+    /// non-toxic animal's color (distances as in the color memory, 0..sqrt(3)).
+    pub fn toxic_color_overlap(&self, radius: f64) -> [Option<f64>; 3] {
+        use super::animal_toxin::visible_color;
+        use super::plant_color_learning::color_distance;
+        let (mut toxic, mut other) = (Vec::new(), Vec::new());
+        for a in &self.animals.items {
+            let color = visible_color(a.genes.body_color);
+            if self.herbivore_is_toxic(a.id) {
+                toxic.push(color);
+            } else {
+                other.push(color);
+            }
+        }
+        let nearest = |c: u32, set: &[u32]| {
+            set.iter()
+                .map(|&d| color_distance(c, d))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let share = |from: &[u32], to: &[u32]| {
+            (!from.is_empty() && !to.is_empty()).then(|| {
+                from.iter().filter(|&&c| nearest(c, to) < radius).count() as f64 / from.len() as f64
+            })
+        };
+        let mean = (!other.is_empty() && !toxic.is_empty())
+            .then(|| other.iter().map(|&c| nearest(c, &toxic)).sum::<f64>() / other.len() as f64);
+        [share(&other, &toxic), mean, share(&toxic, &other)]
     }
 
     /// 0 if animal `j` has the inherited toxic trait, else 1 (stage 2 observation).
@@ -481,6 +536,8 @@ impl World {
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(j);
             self.unified.debug.bites_by_toxicity[class] += 1;
+            let strength = self.unified_strength_class(j);
+            self.unified.debug.bites_strength[strength] += 1;
         }
         let prey = &mut self.animals.items[j];
         let damage = bite_damage(u, value, prey.defense_active) as f32;
