@@ -70,7 +70,7 @@ let stopAt = 0;
 let interval = 100;
 let reference: {config: Config; condition: string} | undefined;
 const playNames: Record<string, string> = {
-  "standard-20261201": "標準：一つの体・食性のグラデーション（端をつなぐ）",
+  "standard-20261201": "標準：一つの体・食性のグラデーション",
   "stage4-standard": "前の標準：肉食は草食から生まれる",
   [defaultWebPreset]: "無毒の緑から始まる世界",
   "standard-toxin": "通常毒",
