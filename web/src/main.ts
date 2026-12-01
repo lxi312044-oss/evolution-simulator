@@ -33,6 +33,10 @@ import p32_6 from "../../config/phase06232-combined80-evasion.json";
 import p35fixed from "../../config/phase06235-fixed.json";
 import p35ambush from "../../config/phase06235-ambush.json";
 import p35genetic from "../../config/phase06235-genetic.json";
+// Issue #85 (experiment): one body with a diet gradient; candidates U1-U3 of stage 3.
+import unifiedU1 from "../../config/issue85-unified-u1.json";
+import unifiedU2 from "../../config/issue85-unified-u2.json";
+import unifiedU3 from "../../config/issue85-unified-u3.json";
 import "./style.css";
 import { resizeField } from "./field";
 import { creatureShape, drawCreature } from "./sprites";
@@ -42,7 +46,8 @@ import { describeExistingControls, editor } from "./settings";
 const el=(id:string)=>document.getElementById(id)!;
 const status=el("status");
 const canvas=el("world") as HTMLCanvasElement;
-const dev = /^\/dev\/?$/.test(location.pathname);
+// `?mode=dev` also opens the developer view (for a static server without the /dev route).
+const dev = /^\/dev\/?$/.test(location.pathname) || new URLSearchParams(location.search).get("mode") === "dev";
 document.body.dataset.mode = dev ? "dev" : "play";
 el("mode-description").textContent = dev ? "開発版 · 設定と観測" : "プレイ版 · 生態系を観察";
 const map = new EcosystemMap(canvas, el("hit-list") as HTMLSelectElement, el("individual"), render);
@@ -69,6 +74,9 @@ const playNames: Record<string, string> = {
   "standard-toxin": "通常毒",
   "stage4-fixed-candidate": "色を覚える捕食者",
   "stage4-fixed-baseline": "色のある草原",
+  "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
+  "issue85-u2": "一つの体 U2：学習400倍（実験）",
+  "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
 };
 const playNotes: Record<string, string> = {
   [defaultWebPreset]: "最初の植物はすべて無毒の緑色です。種子から生まれる子では、毒性と色が独立に変異します。草食は食べた後の被毒経験から色を学習します。色だけで有毒株を正確に見分けられるとは限りません。",
@@ -76,6 +84,9 @@ const playNotes: Record<string, string> = {
   "stage4-fixed-candidate": "色を手掛かりに餌を選ぶ草食と、被毒経験を覚える肉食を観察します。",
   "stage4-fixed-baseline": "色と毒性が部分的に対応する草原で、草食の餌選びを観察します。",
   "stage4-standard": "肉食は最初はいません。どの動物も食性の値（0＝草食〜1＝肉食）を持ち、子は親の値を少し変えて受け継ぎます。子の値が0.5以上なら肉食、0.5未満なら草食として生まれ、肉食から草食に戻ることもあります。境目に近い個体ほど食べ物から得られる量が減ります。草食は肉食を見た場所をしばらく覚えて十分離れるまで逃げ、空腹で恐れの低い個体ほど危険でも植物へ向かいます。植物の色は子に受け継がれながら少しずつ変わり、ごくまれに毒の有無も変わります。草食には毒を作る個体と作らない個体がいて（子の2%で入れ替わる）、肉食は食べた後の被毒経験から草食の色を覚えて避けます（40×40、Seed 90006）。",
+  "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
+  "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
+  "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
 };
 const settings = editor(el("settings-groups"), () => el("pending").textContent = "未適用の変更があります");
 el("zoom-in").onclick = () => map.scale(1.25);
@@ -115,6 +126,9 @@ phase19Configs["stage4-fixed-baseline"] = normalizeConfig(fixedBaseline);
 phase19Configs["stage4-fixed-candidate"] = normalizeConfig(fixedCandidate);
 phase19Configs["stage4-baseline"] = normalizeConfig(stage4Baseline);
 phase19Configs["stage4-standard"] = normalizeConfig(stage4Standard);
+phase19Configs["issue85-u1"] = normalizeConfig(unifiedU1);
+phase19Configs["issue85-u2"] = normalizeConfig(unifiedU2);
+phase19Configs["issue85-u3"] = normalizeConfig(unifiedU3);
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
   herbivores: { ...stage4Baseline.herbivores, hungry_color_recheck_enabled: true },
@@ -295,6 +309,13 @@ function render(){
   el("plants").textContent=String(simulation.plant_count());
   el("animals").textContent=String(simulation.herbivore_count());
   el("carnivores").textContent=String(simulation.carnivore_count());
+  // Issue #85: in the one-body world, the diet value decides who hunts (0.3 and above).
+  const diets=JSON.parse(simulation.animal_diet_snapshot_json()) as number[];
+  const levels=[0,0,0];
+  for(const d of diets)levels[d<0.3?0:d<0.7?1:2]++;
+  el("diet-levels").textContent=diets.length?levels.join(" / "):"—";
+  const shapes=JSON.parse(simulation.animal_shape_snapshot_json()) as number[][];
+  diets.forEach((d,i)=>{if(shapes[i])shapes[i]=[...shapes[i],d];});
   const {width,height,land_columns:columns,land_rows:rows}=activeConfig.world;
   el("field-description").textContent=`${columns} × ${rows} 土地セル / ${width} × ${height}`;
   map.draw({
@@ -303,7 +324,7 @@ function render(){
     carnivore: JSON.parse(simulation.carnivore_snapshot_json()),
   }, simulation.map_entity_ids(), activeConfig.world,
     (index, generation) => simulation.inspect_entity_json(index, generation),
-    JSON.parse(simulation.animal_shape_snapshot_json()));
+    shapes);
   renderMs = performance.now() - renderStart;
   const tick = Number(simulation.tick_count());
   if (tick !== priorTick) {
@@ -314,9 +335,11 @@ function render(){
       mimicryBucket = Math.floor(tick / 100);
       drawMimicry(el("mimicry"), simulation.mimicry_json());
     }
-    const counts = [simulation.plant_count(), simulation.herbivore_count(), simulation.carnivore_count()];
+    // The third series counts carnivores, or hunters (diet value 0.3 and above) in the one-body world.
+    const counts = [simulation.plant_count(), simulation.herbivore_count(), simulation.carnivore_count() + levels[1] + levels[2]];
     counts.forEach((n, i) => { observedPresent[i] ||= n > 0; });
-    el("extinction").textContent = counts.flatMap((n, i) => !n && observedPresent[i] ? [["植物","草食","肉食"][i] + "がいなくなりました"] : []).join("／");
+    const names = ["植物", "草食", diets.length ? "狩る側（食性の値0.3以上）" : "肉食"];
+    el("extinction").textContent = counts.flatMap((n, i) => !n && observedPresent[i] ? [names[i] + "がいなくなりました"] : []).join("／");
     populationTrend.push(counts);
     if (populationTrend.length > 120) populationTrend.shift();
     const trend = el("population-trend") as HTMLCanvasElement;
@@ -547,6 +570,8 @@ async function main(){
     toxic: ["herbivore", [60, 2.5, 0.95, 0.5], [0.3, 0.75, 0.4]],
     fast: ["herbivore", [60, 4.5, 0.2, 0.5], [0.3, 0.75, 0.4]],
     shell: ["herbivore", [60, 2.5, 0.2, 0.65], [0.3, 0.75, 0.4]],
+    omnivore: ["herbivore", [60, 2.5, 0.2, 0.5, 0.5], [0.3, 0.75, 0.4]],
+    hunter: ["herbivore", [60, 2.5, 0.2, 0.5, 0.9], [0.3, 0.75, 0.4]],
   };
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>("canvas[data-legend]")) {
     const [kind, traits, rgb] = samples[canvas.dataset.legend!];

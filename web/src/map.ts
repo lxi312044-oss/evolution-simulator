@@ -193,10 +193,14 @@ export class EcosystemMap {
       births: "直接出生数", well_fed_ticks: "満腹継続（Tick）", dose: "累積毒曝露",
       damage: "累積毒損傷（HP）", species: "種", tolerance: "現在のEでの色許容度",
       action: "実行した行動", reproduction: "実際の繁殖判定",
+      diet: "食性の値（0＝草食〜1＝肉食）",
     };
     const kind = data.kind as Kind;
     const title = document.createElement("strong");
-    title.textContent = species[kind] + "  #" + (data.id as Id).join(":");
+    // Issue #85: in the one-body world, name the diet level of the animal.
+    const diet = typeof data.diet === "number" ? data.diet : undefined;
+    const name = diet === undefined ? species[kind] : diet < 0.3 ? "草食の段" : diet < 0.7 ? "雑食の段" : "肉食の段";
+    title.textContent = name + "  #" + (data.id as Id).join(":");
     const color = document.createElement("span");
     color.className = "swatch";
     color.style.backgroundColor = "rgb(" + (data.rgb as number[]).map(v => Math.round(v * 255)).join(",") + ")";
