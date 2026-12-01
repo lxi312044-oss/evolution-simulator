@@ -1,12 +1,13 @@
 name: Web preview
 # Issue #85: build the web app (WASM + Vite) from a preview branch and keep the static site as
-# an artifact, so it can be tried without a local Rust / wasm-pack / Node setup.
+# an artifact and on the branch web-preview-dist/<name>, so it can be tried without a local
+# Rust / wasm-pack / Node setup (serve the folder with any static server).
 on:
   push:
     branches: ['web-preview/**']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: web-preview-${{ github.ref }}
   cancel-in-progress: true
@@ -38,3 +39,16 @@ jobs:
           name: web-dist
           retention-days: 30
           path: web/dist
+      - name: Keep the built site on a branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          name="${GITHUB_REF_NAME#web-preview/}"
+          cd web/dist
+          git init -q
+          git checkout -q -b site
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -q -m "Web preview built from ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "site:refs/heads/web-preview-dist/${name}"
