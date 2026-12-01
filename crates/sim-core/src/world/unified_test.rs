@@ -443,3 +443,41 @@ fn with_a_separate_memory_prey_harm_stops_hunting() {
     assert!(w.unified.debug.prey_refused[0] + w.unified.debug.prey_refused[1] > 0);
     assert_eq!(w.unified.debug.bites, 0);
 }
+
+/// E1: share of hunters refusing each animal's color, weighted back to refusals.
+fn refusals(w: &World) -> f64 {
+    let p = w.predator_mimicry();
+    (0..3)
+        .map(|g| p.avoided[g].unwrap_or(0.) * p.counts[g] as f64)
+        .sum()
+}
+
+#[test]
+fn predator_mimicry_counts_hunters_refusing_a_prey_color() {
+    let mut w = fixture_2(true, |_| {});
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    assert_eq!(w.predator_mimicry().predators, 1);
+    assert!(refusals(&w).abs() < 1e-12);
+    w.plant_color_learning
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    assert!((refusals(&w) - 1.).abs() < 1e-9);
+}
+
+#[test]
+fn predator_mimicry_without_prey_learning_avoids_nothing() {
+    let mut w = fixture_2(false, |_| {});
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.plant_color_learning
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    assert!(refusals(&w).abs() < 1e-12);
+}

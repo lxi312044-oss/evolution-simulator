@@ -157,6 +157,9 @@ const LOST: [&str; 4] = [
     "carnivore_nutrients",
     "carnivore_energy",
 ];
+/// E1 column groups, in the Issue #76 order.
+const GROUPS: [&str; 3] = ["defended", "mimic", "other"];
+
 /// Issue #85 stage 2 (cumulative, by the prey's toxic trait [toxic, non-toxic]) and the
 /// number of living animals with the toxic trait.
 const STAGE2: [&str; 10] = [
@@ -263,6 +266,16 @@ fn header() -> String {
         ]
         .map(String::from),
     );
+    // E1: the Issue #76 mimicry indicators with this world's predators (carnivores, or
+    // hunters at diet value 0.3 or above in the one-body world).
+    h.push("mim_predators".into());
+    for k in ["n", "avoid", "attacks", "exposure"] {
+        h.extend(GROUPS.map(|g| format!("mim_{k}_{g}")));
+    }
+    h.extend(["mim_mimic_share", "mim_mean_distance"].map(String::from));
+    for k in ["choice_first", "choice_skipped"] {
+        h.extend(GROUPS.map(|g| format!("mim_{k}_{g}")));
+    }
     h.join(",")
 }
 
@@ -278,6 +291,8 @@ fn main() {
     let ticks: u64 = a[3].parse().unwrap();
     let every: u64 = a.get(4).map_or(500, |v| v.parse().unwrap());
     let mut w = World::new(c).unwrap();
+    // E1 (observation only): keep the census groups for choice scenes.
+    w.enable_mimicry_choice_observation();
     w.enable_risk_observation();
     println!("{}", header());
     let f = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x:.5}"));
@@ -366,6 +381,16 @@ fn main() {
                     .chain(w.color_spread())
                     .map(|x| x.map_or(String::new(), |x| format!("{x:.4}"))),
             );
+            let p = w.predator_mimicry();
+            let opt = |x: Option<f64>| x.map_or(String::new(), |x| format!("{x:.6}"));
+            row.push(p.predators.to_string());
+            row.extend(p.counts.map(|n| n.to_string()));
+            row.extend(p.avoided.map(opt));
+            row.extend(p.attacks.map(|n| n.to_string()));
+            row.extend(p.exposure.map(|n| n.to_string()));
+            row.extend([opt(p.mimic_share), opt(p.mean_distance)]);
+            row.extend(p.choice_first.map(|n| n.to_string()));
+            row.extend(p.choice_skipped.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
