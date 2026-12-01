@@ -47,21 +47,36 @@ pub struct EdgeCensus {
     pub predators: [u64; 3],
 }
 
+/// Zone flags of a point in a world of this size: (in the edge band, in a corner square).
+fn zone(width: f32, height: f32, x: f32, y: f32) -> (bool, bool) {
+    let near_x = x < EDGE_BAND || x > width - EDGE_BAND;
+    let near_y = y < EDGE_BAND || y > height - EDGE_BAND;
+    (near_x || near_y, near_x && near_y)
+}
+
+fn add(zones: &mut Zones, (edge, corner): (bool, bool)) {
+    zones[if edge { 0 } else { 1 }] += 1;
+    if corner {
+        zones[2] += 1;
+    }
+}
+
+impl EdgeBook {
+    /// A new plant at (x, y) in a world of this size. Takes the size rather than the world
+    /// so that it can be called while the plant settings are borrowed.
+    pub(super) fn plant_birth(&mut self, width: f32, height: f32, x: f32, y: f32) {
+        add(&mut self.plant_births, zone(width, height, x, y));
+    }
+}
+
 impl World {
     /// Zone flags of a point: (in the edge band, in a corner square).
     pub(super) fn edge_zone(&self, x: f32, y: f32) -> (bool, bool) {
-        let (w, h) = (self.config.world.width, self.config.world.height);
-        let near_x = x < EDGE_BAND || x > w - EDGE_BAND;
-        let near_y = y < EDGE_BAND || y > h - EDGE_BAND;
-        (near_x || near_y, near_x && near_y)
+        zone(self.config.world.width, self.config.world.height, x, y)
     }
 
     fn edge_add(&self, zones: &mut Zones, x: f32, y: f32) {
-        let (edge, corner) = self.edge_zone(x, y);
-        zones[if edge { 0 } else { 1 }] += 1;
-        if corner {
-            zones[2] += 1;
-        }
+        add(zones, self.edge_zone(x, y));
     }
 
     /// A predator attack on prey at (x, y); `killed` when the prey's HP reached zero.
@@ -96,12 +111,6 @@ impl World {
     pub(super) fn edge_herbivore_role(&self, id: crate::entity::EntityId) -> bool {
         self.unified_settings().is_some()
             && super::unified::diet_level(self.diet_value(id, false).unwrap_or(0.)) > 0
-    }
-
-    pub(super) fn edge_plant_birth(&mut self, x: f32, y: f32) {
-        let mut zones = self.edge.plant_births;
-        self.edge_add(&mut zones, x, y);
-        self.edge.plant_births = zones;
     }
 
     /// Plants, prey and predators in the edge band, in the corner squares and in total.

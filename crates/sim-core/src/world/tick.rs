@@ -235,7 +235,8 @@ impl World {
         }
         for (i, x, y) in offspring {
             // Issue #87 stage 0 (observation): where the new plant is placed.
-            self.edge_plant_birth(x, y);
+            let (width, height) = (self.config.world.width, self.config.world.height);
+            self.edge.plant_birth(width, height, x, y);
             let parent_reserve = self.plants.items[i].reserve;
             if self.plants.items[i].produces_toxin {
                 self.diagnostics.toxic_seed_success += 1;
@@ -379,7 +380,8 @@ impl World {
                     let x = (col as f32 + 0.5) * self.config.world.width / self.land.columns as f32;
                     let y = (row as f32 + 0.5) * self.config.world.height / self.land.rows as f32;
                     // Issue #87 stage 0 (observation): where the new plant is placed.
-                    self.edge_plant_birth(x, y);
+                    let (width, height) = (self.config.world.width, self.config.world.height);
+                    self.edge.plant_birth(width, height, x, y);
                     let id = self.entities.spawn()?;
                     let body = self
                         .resources
