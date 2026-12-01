@@ -1,0 +1,3 @@
+{"name":"wrap-s2","check":true,
+ "builds":[{"id":"w","sha":"a406cb29f8a5996b0684eb4fc8a40f4a9258e75d","example":"diet_goal"}],
+ "runs":[{"build":"w","arms":["DE_H20_M15_K50_RK_WR","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_WR","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_PR20_CP20_CS20_WR"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
