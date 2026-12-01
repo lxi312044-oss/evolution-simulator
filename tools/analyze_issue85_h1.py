@@ -31,6 +31,10 @@ def seed_summary(rows):
         "dist": wmean(rows, "toxic_nontoxic_mean_color_distance"),
         "spread": wmean(rows, "color_spread"),
         "lineages": wmean(rows, "founder_lineages"),
+        "toxic_share": mean(
+            [r["toxic_animals"] / r["herbivores"] for r in rows
+             if W0 <= r["tick"] <= W1 and r["tick"] % 1000 == 0 and r["herbivores"]]
+        ),
         "safe": [diff(rows, "uni_safe_bites_toxic"), diff(rows, "uni_safe_bites_nontoxic")],
         "bites": [diff(rows, "uni_bites_toxic"), diff(rows, "uni_bites_nontoxic")],
     }
@@ -47,8 +51,8 @@ def main():
     summ = {arm: {sd: seed_summary(r) for sd, r in found[arm].items()} for _, arm in arms}
     c = summ[control]
     print("### 50000〜100000 Tick（8 seed の平均）と、対照と比べた seed の数")
-    print("| 条件 | 毒で説明できる割合 | 対照より高い seed | 無毒が有毒の色の近くにいる割合 | 対照より低い seed | 避ける割合 守られた/擬態 | 擬態÷守られた | 対照より低い seed | 有毒と無毒の平均の色の距離 | 色の広がり | 対照より広い seed | 系統の数 | 毒のない食事の割合 有毒/無毒 |")
-    print("|" + "---|" * 13)
+    print("| 条件 | 毒で説明できる割合 | 対照より高い seed | 無毒が有毒の色の近くにいる割合 | 対照より低い seed | 避ける割合 守られた/擬態 | 擬態÷守られた | 対照より低い seed | 有毒と無毒の平均の色の距離 | 色の広がり | 対照より広い seed | 系統の数 | 有毒（遺伝）の割合 | 毒のない食事の割合 有毒/無毒 |")
+    print("|" + "---|" * 14)
     for name, arm in arms:
         ss = summ[arm]
         vals = list(ss.values())
@@ -74,7 +78,8 @@ def main():
             f"{fmt(mean([s['ad'] for s in vals]), 2)}/{fmt(mean([s['am'] for s in vals]), 2)} | "
             f"{fmt(mean([s['ratio'] for s in vals]), 3)} | {better('ratio', False)} | "
             f"{fmt(mean([s['dist'] for s in vals]), 3)} | {fmt(mean([s['spread'] for s in vals]), 3)} | {better('spread', True)} | "
-            f"{fmt(mean([s['lineages'] for s in vals]), 1)} | {fmt(safe[0], 3)}/{fmt(safe[1], 3)} |"
+            f"{fmt(mean([s['lineages'] for s in vals]), 1)} | {fmt(mean([s['toxic_share'] for s in vals]), 3)} | "
+            f"{fmt(safe[0], 3)}/{fmt(safe[1], 3)} |"
         )
 
 
