@@ -96,6 +96,18 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("PG<n> needs UN<n>").prey_learning_gain = t[2..].parse().unwrap();
             }
+            // I1: body-color mutation probability (CP<n>) and scale (CS<n>) per channel, n/100.
+            t if t.len() > 2
+                && matches!(&t[..2], "CP" | "CS")
+                && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                let v = Some(percent(&t[1..]) as f32);
+                if &t[..2] == "CP" {
+                    c.herbivores.body_color_mutation_probability = v;
+                } else {
+                    c.herbivores.body_color_mutation_scale = v;
+                }
+            }
             t if t.len() > 2 && &t[..2] == "CA" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 c.herbivores.counterattack_energy = percent(&t[1..]);
             }
