@@ -235,6 +235,25 @@ impl World {
         bins
     }
 
+    /// Web display (Issue #85, observation): each animal's diet value in storage order, in the
+    /// one-body world only (empty otherwise, where the value does not decide hunting).
+    pub fn animal_diet_values(&self) -> Vec<f64> {
+        if self.unified_settings().is_none() {
+            return Vec::new();
+        }
+        self.animals
+            .items
+            .iter()
+            .map(|a| self.diet_value(a.id, false).unwrap_or(0.))
+            .collect()
+    }
+
+    /// Web display (Issue #85, observation): diet value of animal `id` in the one-body world.
+    pub fn animal_diet_value(&self, id: EntityId) -> Option<f64> {
+        self.unified_settings()?;
+        self.diet_value(id, false)
+    }
+
     /// G3 (observation): number of founder lineages among living animals.
     pub fn founder_lineages(&self) -> usize {
         self.animals

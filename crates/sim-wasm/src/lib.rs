@@ -460,6 +460,11 @@ impl Simulation {
         serde_json::to_string(&self.world.herbivore_color_snapshot())
             .unwrap_or_else(|_| "[]".into())
     }
+    /// Issue #85 (display): diet value of each herbivore-body animal, in the one-body world
+    /// only (empty array otherwise). Same order as the herbivore snapshots.
+    pub fn animal_diet_snapshot_json(&self) -> String {
+        serde_json::to_string(&self.world.animal_diet_values()).unwrap_or_else(|_| "[]".into())
+    }
     pub fn herbivore_snapshot_json(&self) -> String {
         serde_json::to_string(&self.world.herbivore_snapshot()).unwrap_or_else(|_| "[]".into())
     }
@@ -519,6 +524,11 @@ impl Simulation {
             let id = sim_core::entity::EntityId { index, generation };
             if let Some(name) = self.world.entity_species_name(id) {
                 object.insert("species".into(), name.into());
+            }
+            // Issue #85 (display): diet value of a herbivore-body animal in the one-body world.
+            let animal = object.get("kind").and_then(|k| k.as_str()) == Some("herbivore");
+            if let Some(diet) = self.world.animal_diet_value(id).filter(|_| animal) {
+                object.insert("diet".into(), diet.into());
             }
         }
         value.to_string()
