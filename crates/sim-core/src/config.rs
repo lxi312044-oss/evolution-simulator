@@ -141,6 +141,13 @@ pub struct UnifiedBodySettings {
     /// Needs prey_memory_separate.
     #[serde(skip_serializing_if = "is_zero_f64")]
     pub prey_learning_gain: f64,
+    /// H1: a meal from a prey that gave the hunter no toxin is safe evidence for the prey's
+    /// visible color: learned harm for similar colors in the memory that keeps prey colors is
+    /// multiplied by 1 - relief x similarity (the plant rule `relieve_safe_meal`). Makes
+    /// protection weaker when undefended prey share a color. 0 = not used (0..1); needs
+    /// prey_toxins and prey_color_learning.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub prey_safe_meal_relief: f64,
 }
 
 impl Default for UnifiedBodySettings {
@@ -158,6 +165,7 @@ impl Default for UnifiedBodySettings {
             prey_color_learning: false,
             prey_memory_separate: false,
             prey_learning_gain: 0.,
+            prey_safe_meal_relief: 0.,
         }
     }
 }
@@ -1298,6 +1306,8 @@ impl SimulationConfig {
                     || (u.prey_memory_separate && !u.prey_color_learning)
                     || !(0.0..=10000.0).contains(&u.prey_learning_gain)
                     || (u.prey_learning_gain > 0. && !u.prey_memory_separate)
+                    || !(0.0..=1.0).contains(&u.prey_safe_meal_relief)
+                    || (u.prey_safe_meal_relief > 0. && !(u.prey_toxins && u.prey_color_learning))
                 {
                     return Err(concat!(
                         "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
@@ -1307,7 +1317,8 @@ impl SimulationConfig {
                         "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。",
                         "獲物の色の学習には草食の色学習（herbivores.color_learning_enabled）が必要です。",
                         "獲物の記憶を分ける設定（prey_memory_separate）には獲物の色の学習（prey_color_learning）が必要です。",
-                        "獲物の学習の強さ（prey_learning_gain）は0から10000で、獲物の記憶を分ける設定（prey_memory_separate）と一緒に使ってください。"
+                        "獲物の学習の強さ（prey_learning_gain）は0から10000で、獲物の記憶を分ける設定（prey_memory_separate）と一緒に使ってください。",
+                        "獲物の安全な食事（prey_safe_meal_relief）は0から1で、被毒（prey_toxins）と獲物の色の学習（prey_color_learning）と一緒に使ってください。"
                     )
                     .into());
                 }

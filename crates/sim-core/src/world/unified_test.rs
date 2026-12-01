@@ -295,6 +295,7 @@ fn stage_2_settings_are_not_serialized_when_off() {
     let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
     assert!(!text.contains("prey_toxins") && !text.contains("prey_color_learning"));
     assert!(!text.contains("prey_memory_separate") && !text.contains("prey_learning_gain"));
+    assert!(!text.contains("prey_safe_meal_relief"));
 }
 
 #[test]
@@ -533,4 +534,57 @@ fn a_prey_learning_gain_strengthens_toxin_harm_in_the_prey_memory() {
 fn founder_lineages_start_with_one_per_animal() {
     let w = fixture_2(true, |_| {});
     assert_eq!(w.founder_lineages(), 2);
+}
+
+#[test]
+fn prey_safe_meal_relief_needs_toxins_and_learning() {
+    let mut cfg = config(0.3);
+    cfg.herbivores.color_learning_enabled = true;
+    unified_mut(&mut cfg).prey_safe_meal_relief = 0.5;
+    assert!(cfg.validate().is_err());
+    let u = unified_mut(&mut cfg);
+    u.prey_toxins = true;
+    u.prey_color_learning = true;
+    assert!(cfg.validate().is_ok());
+    unified_mut(&mut cfg).prey_safe_meal_relief = 1.5;
+    assert!(cfg.validate().is_err());
+}
+
+/// H1: learned risk for the prey's color after the first bite, starting from a small harm
+/// that still allows the hunt, with safe-meal relief `relief`.
+fn risk_after_safe_bite(relief: f64) -> f64 {
+    let mut w = fixture_2(true, |c| {
+        let u = unified_mut(c);
+        u.prey_memory_separate = true;
+        u.prey_safe_meal_relief = relief;
+    });
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.unified
+        .prey_memory
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.02);
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+    }
+    assert!(w.unified.debug.bites > 0, "no bite");
+    assert!(w.unified.debug.safe_bites[0] + w.unified.debug.safe_bites[1] > 0);
+    w.unified.prey_memory[&hunter].color_risk(color)
+}
+
+#[test]
+fn a_safe_meal_lowers_the_learned_risk_of_the_prey_color() {
+    let without = risk_after_safe_bite(0.);
+    let with = risk_after_safe_bite(0.5);
+    assert!(without > 0.);
+    assert!(
+        with < 0.6 * without,
+        "relief not applied: {without} -> {with}"
+    );
 }

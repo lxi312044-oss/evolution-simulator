@@ -792,6 +792,20 @@ impl World {
         if u.prey_toxins && meal_eaten > 0. && meal_dose <= 0. {
             let class = self.unified_toxic_class(j);
             self.unified.debug.safe_bites[class] += 1;
+            // H1: safe evidence for the prey's color (the plant rule).
+            if u.prey_safe_meal_relief > 0. {
+                let memory = if separate {
+                    self.unified.prey_memory.get_mut(&hunter_id)
+                } else {
+                    self.plant_color_learning.get_mut(&hunter_id)
+                };
+                if let Some(memory) = memory {
+                    memory.relieve_safe_meal(
+                        super::animal_toxin::visible_color(prey_color),
+                        u.prey_safe_meal_relief,
+                    );
+                }
+            }
         }
         // Stage 2: a strong prey counterattacks (herbivore counterattack settings).
         let hs = &self.config.herbivores;

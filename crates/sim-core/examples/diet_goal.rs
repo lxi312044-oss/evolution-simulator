@@ -86,6 +86,11 @@ fn config_for(arm: &str) -> SimulationConfig {
             }
             // Herbivore counterattack (Issue #54 settings): CA<n> energy n/100, CT<n> strength
             // threshold n/100.
+            // PR<n>: prey safe-meal relief n/100 (H1).
+            t if t.len() > 2 && &t[..2] == "PR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("PR<n> needs UN<n>").prey_safe_meal_relief = percent(&t[1..]);
+            }
             // PG<n>: prey memory learning gain n (stage 2 F1, needs PS).
             t if t.len() > 2 && &t[..2] == "PG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
