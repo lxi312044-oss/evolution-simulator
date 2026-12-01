@@ -258,6 +258,8 @@ fn header() -> String {
             "nontoxic_near_toxic_color",
             "nontoxic_toxic_color_distance",
             "toxic_near_nontoxic_color",
+            "color_spread",
+            "toxic_nontoxic_mean_color_distance",
         ]
         .map(String::from),
     );
@@ -360,6 +362,8 @@ fn main() {
             }
             row.extend(
                 w.toxic_color_overlap(0.25)
+                    .into_iter()
+                    .chain(w.color_spread())
                     .map(|x| x.map_or(String::new(), |x| format!("{x:.4}"))),
             );
             println!("{}", row.join(","));

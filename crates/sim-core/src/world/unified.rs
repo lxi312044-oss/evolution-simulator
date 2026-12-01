@@ -408,6 +408,37 @@ impl World {
         [share(&other, &toxic), mean, share(&toxic, &other)]
     }
 
+    /// Observation (stage 2, C1): the mean distance of living animals' visible colors from
+    /// their mean color, and the distance between the mean colors of the animals with and
+    /// without the toxic trait (same units as the color memory).
+    pub fn color_spread(&self) -> [Option<f64>; 2] {
+        let rgb = |c: u32| [24, 16, 8].map(|shift| f64::from((c >> shift) & 255) / 255.);
+        let centroid = |colors: &[[f64; 3]]| {
+            (!colors.is_empty()).then(|| {
+                let n = colors.len() as f64;
+                [0, 1, 2].map(|k| colors.iter().map(|c| c[k]).sum::<f64>() / n)
+            })
+        };
+        let distance =
+            |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+        let (mut all, mut toxic, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        for a in &self.animals.items {
+            let c = rgb(super::animal_toxin::visible_color(a.genes.body_color));
+            all.push(c);
+            if self.herbivore_is_toxic(a.id) {
+                toxic.push(c);
+            } else {
+                other.push(c);
+            }
+        }
+        let spread = centroid(&all[..])
+            .map(|m| all.iter().map(|&c| distance(c, m)).sum::<f64>() / all.len() as f64);
+        let split = centroid(&toxic[..])
+            .zip(centroid(&other[..]))
+            .map(|(a, b)| distance(a, b));
+        [spread, split]
+    }
+
     /// 0 if animal `j` has the inherited toxic trait, else 1 (stage 2 observation).
     fn unified_toxic_class(&self, j: usize) -> usize {
         usize::from(!self.herbivore_is_toxic(self.animals.items[j].id))
