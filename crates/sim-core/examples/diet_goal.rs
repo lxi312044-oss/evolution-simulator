@@ -18,6 +18,7 @@
 //! U, F, T and P add `herbivore_risk` with default values when RK did not come first.
 //! Issue #85: UN<n> one body (diet_gene.unified, prey margin n/100; sets no initial
 //! carnivores), UC<n> its bite cooldown in Ticks.
+//! Issue #87 stage 0: the last columns (`wall_*`) observe the walls of the world.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
@@ -313,6 +314,34 @@ fn header() -> String {
     // Stage 3 (observation): living hunters by the founding tick of their lineage (1000-Tick
     // bins, the last holds 30000 and later).
     h.extend((0..31).map(|b| format!("hunter_lineage_k{b}")));
+    // Issue #87 stage 0 (observation): the walls. Census [edge band, corner squares, total];
+    // cumulative events [edge band, interior, corner squares] (the band includes the corners).
+    for what in ["plants", "prey", "predators"] {
+        h.extend(["edge", "corner", "total"].map(|z| format!("wall_{what}_{z}")));
+    }
+    for what in [
+        "attacks",
+        "kills",
+        "prey_births",
+        "predator_births",
+        "plant_births",
+    ] {
+        h.extend(["edge", "interior", "corner"].map(|z| format!("wall_{what}_{z}")));
+    }
+    h.extend(
+        [
+            "wall_seeds_on_wall",
+            "wall_animal_moves",
+            "wall_animal_pushes",
+            "wall_flee_moves",
+            "wall_flee_pushes",
+            "wall_animal_turns",
+            "wall_carnivore_moves",
+            "wall_carnivore_pushes",
+            "wall_carnivore_turns",
+        ]
+        .map(String::from),
+    );
     h.join(",")
 }
 
@@ -433,6 +462,34 @@ fn main() {
             row.push(opt(w.color_toxicity_r2()));
             row.extend(w.unified.debug.safe_bites.map(|n| n.to_string()));
             row.extend(w.hunter_lineage_histogram().map(|n| n.to_string()));
+            let census = w.edge_census();
+            for counts in [census.plants, census.prey, census.predators] {
+                row.extend(counts.map(|n| n.to_string()));
+            }
+            let e = &w.edge;
+            for zones in [
+                e.attacks,
+                e.kills,
+                e.prey_births,
+                e.predator_births,
+                e.plant_births,
+            ] {
+                row.extend(zones.map(|n| n.to_string()));
+            }
+            row.extend(
+                [
+                    e.seeds_on_wall,
+                    e.animal_moves,
+                    e.animal_wall_pushes,
+                    e.flee_moves,
+                    e.flee_wall_pushes,
+                    e.animal_wall_turns,
+                    e.carnivore_moves,
+                    e.carnivore_wall_pushes,
+                    w.carnivore_debug.search_wall_turns,
+                ]
+                .map(|n| n.to_string()),
+            );
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

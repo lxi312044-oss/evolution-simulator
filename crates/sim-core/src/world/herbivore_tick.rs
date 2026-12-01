@@ -500,11 +500,17 @@ impl World {
                 // Reflect from world edges, without getting stuck against a wall.
                 let mut vx = a.exploration_heading.cos();
                 let mut vy = a.exploration_heading.sin();
+                let turned = ((x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.))
+                    || ((y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.));
                 if (x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.) {
                     vx = -vx;
                 }
                 if (y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.) {
                     vy = -vy;
+                }
+                // Issue #87 stage 0 (observation): headings turned back at a wall.
+                if turned {
+                    self.edge.animal_wall_turns += 1;
                 }
                 a.exploration_heading = vy.atan2(vx);
                 (x + vx * speed, y + vy * speed, None)
@@ -532,8 +538,17 @@ impl World {
             self.diagnostics.phase21_movement_e_unpaid +=
                 (desired_distance - step) as f64 * movement_cost;
             if step > 0. && dist > 0. {
-                let nx = (x + dx / dist * step).clamp(0., self.config.world.width);
-                let ny = (y + dy / dist * step).clamp(0., self.config.world.height);
+                let (ux, uy) = (x + dx / dist * step, y + dy / dist * step);
+                let nx = ux.clamp(0., self.config.world.width);
+                let ny = uy.clamp(0., self.config.world.height);
+                // Issue #87 stage 0 (observation): moves shortened by a wall.
+                let pushed = nx != ux || ny != uy;
+                self.edge.animal_moves += 1;
+                self.edge.animal_wall_pushes += u64::from(pushed);
+                if action == Action::Flee {
+                    self.edge.flee_moves += 1;
+                    self.edge.flee_wall_pushes += u64::from(pushed);
+                }
                 let traveled = (((nx - x) as f64).powi(2) + ((ny - y) as f64).powi(2)).sqrt();
                 let charge = (traveled * movement_cost).min(energy);
                 if charge > 0. {
@@ -1750,6 +1765,9 @@ impl World {
                 self.animals.items[i].successful_births += 1;
                 self.carnivore_births += 1;
                 self.defense.carnivores_born_from_herbivores += 1;
+                // Issue #87 stage 0 (observation): where the parent gave birth.
+                let role = self.edge_herbivore_role(parent_id);
+                self.edge_birth(px, py, role);
                 continue;
             }
             if self.config.animal_toxin.enabled {
@@ -1843,6 +1861,9 @@ impl World {
             self.births += 1;
             self.diagnostics.herbivore_births += 1;
             self.diagnostics.phase20_repro_success += 1;
+            // Issue #87 stage 0 (observation): where the parent gave birth.
+            let role = self.edge_herbivore_role(parent_id);
+            self.edge_birth(px, py, role);
             self.diagnostics.color_inheritances += 1;
             let changed = color_flags.iter().filter(|&&flag| flag).count() as u64;
             self.diagnostics.color_mutated_channels += changed;

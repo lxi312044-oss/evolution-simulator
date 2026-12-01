@@ -420,8 +420,10 @@ impl World {
                     }),
                 }));
             }
-            let mut nx = (x + angle.cos() * distance).clamp(0., self.config.world.width);
-            let mut ny = (y + angle.sin() * distance).clamp(0., self.config.world.height);
+            // Issue #87 stage 0 (observation): (ux, uy) is the move before the wall.
+            let (mut ux, mut uy) = (x + angle.cos() * distance, y + angle.sin() * distance);
+            let mut nx = ux.clamp(0., self.config.world.width);
+            let mut ny = uy.clamp(0., self.config.world.height);
             // Reflect the exploration direction at the world boundary rather than
             // repeatedly pushing into the wall. Recompute this tick's displacement.
             if strategic_search && !satiated && nearest.is_none() && distance > 0. {
@@ -446,9 +448,14 @@ impl World {
                     self.carnivores[i].last_prey_ticks_left = 0;
                     // Keep the current exploration duration after bouncing, as herbivores do.
                     self.carnivore_debug.search_wall_turns += 1;
-                    nx = (x + vx * distance).clamp(0., self.config.world.width);
-                    ny = (y + vy * distance).clamp(0., self.config.world.height);
+                    (ux, uy) = (x + vx * distance, y + vy * distance);
+                    nx = ux.clamp(0., self.config.world.width);
+                    ny = uy.clamp(0., self.config.world.height);
                 }
+            }
+            if distance > 0. {
+                self.edge.carnivore_moves += 1;
+                self.edge.carnivore_wall_pushes += u64::from(nx != ux || ny != uy);
             }
             // Phase 41: compare distance to the same selected prey before/after this predator move.
             // Prey may move later in its own tick; this measures predator-side approach only.
@@ -673,6 +680,10 @@ impl World {
                             5.
                         };
                         self.animals.items[j].hp = (hp_before - damage).max(0.);
+                        // Issue #87 stage 0 (observation): where the prey was attacked.
+                        let (prey_x, prey_y) = (self.animals.items[j].x, self.animals.items[j].y);
+                        let killed = hp_before > 0. && self.animals.items[j].hp <= 0.;
+                        self.edge_attack(prey_x, prey_y, killed);
                         let h = &self.config.herbivores;
                         // Any bitten herbivore fights back, standing ground or not (Issue 54).
                         let strength = {
@@ -1132,6 +1143,8 @@ impl World {
                         self.carnivore_debug.gene_mutations[child_bin] += 1;
                     }
                     self.carnivore_births += 1;
+                    // Issue #87 stage 0 (observation): where the parent gave birth.
+                    self.edge_birth(px, py, true);
                 }
             }
             let dead = {

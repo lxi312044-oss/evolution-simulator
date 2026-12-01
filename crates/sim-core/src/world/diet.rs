@@ -339,6 +339,9 @@ impl World {
         self.diet_record_birth(parent_id, true, child.id, Some(child.value), false);
         self.births += 1;
         self.diagnostics.herbivore_births += 1;
+        // Issue #87 stage 0 (observation): where the carnivore parent gave birth.
+        let (px, py) = (self.carnivores[parent].x, self.carnivores[parent].y);
+        self.edge_birth(px, py, true);
     }
 
     /// Diet observation as JSON (Issue #78): value summaries per body, the share of animals

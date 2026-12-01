@@ -846,7 +846,10 @@ impl World {
             prey.genes.adult_max_hp,
             prey.genes.body_color,
         );
-        if before > 0. && prey.hp <= 0. {
+        // Issue #87 stage 0 (observation): where the prey was bitten.
+        let (prey_x, prey_y, killed) = (prey.x, prey.y, before > 0. && prey.hp <= 0.);
+        self.edge_attack(prey_x, prey_y, killed);
+        if killed {
             self.unified.debug.kills += 1;
             self.unified.debug.kills_by_group[group] += 1;
             self.unified.chasing.remove(&hunter_id);

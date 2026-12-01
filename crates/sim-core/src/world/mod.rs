@@ -8,6 +8,7 @@ mod animal_toxin;
 mod behavior;
 mod carnivore_tick;
 mod diet;
+mod edge;
 mod energy;
 mod foraging;
 mod health;
@@ -19,6 +20,7 @@ mod unified;
 #[cfg(test)]
 mod unified_test;
 pub use diet::DietBook;
+pub use edge::{EdgeBook, EdgeCensus, EDGE_BAND};
 pub use energy::EnergyTrace;
 pub use foraging::{ForagingTrace, ForagingWindow};
 pub use herbivore_risk::RiskBook;

@@ -221,11 +221,21 @@ impl World {
             }
             let angle = self.rng.unit() * std::f32::consts::TAU;
             let radius = self.rng.unit().sqrt() * p.seed_dispersal_radius;
-            let x = (parent.x + angle.cos() * radius).clamp(0., self.config.world.width);
-            let y = (parent.y + angle.sin() * radius).clamp(0., self.config.world.height);
+            let (ux, uy) = (
+                parent.x + angle.cos() * radius,
+                parent.y + angle.sin() * radius,
+            );
+            let x = ux.clamp(0., self.config.world.width);
+            let y = uy.clamp(0., self.config.world.height);
+            // Issue #87 stage 0 (observation): seeds put on the wall.
+            if x != ux || y != uy {
+                self.edge.seeds_on_wall += 1;
+            }
             offspring.push((i, x, y));
         }
         for (i, x, y) in offspring {
+            // Issue #87 stage 0 (observation): where the new plant is placed.
+            self.edge_plant_birth(x, y);
             let parent_reserve = self.plants.items[i].reserve;
             if self.plants.items[i].produces_toxin {
                 self.diagnostics.toxic_seed_success += 1;
@@ -368,6 +378,8 @@ impl World {
                     let row = cell / self.land.columns as usize;
                     let x = (col as f32 + 0.5) * self.config.world.width / self.land.columns as f32;
                     let y = (row as f32 + 0.5) * self.config.world.height / self.land.rows as f32;
+                    // Issue #87 stage 0 (observation): where the new plant is placed.
+                    self.edge_plant_birth(x, y);
                     let id = self.entities.spawn()?;
                     let body = self
                         .resources
