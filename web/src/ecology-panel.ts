@@ -171,14 +171,14 @@ interface Mimicry {
 const GROUP_LABELS: [string, string][] = [["defended", "有毒"], ["mimic", "擬態型"], ["other", "その他の無毒"]];
 
 /** Issue #72: mimicry indicators table with a cautious one-line reading. */
-export function drawMimicry(root: HTMLElement, json: string) {
+export function drawMimicry(root: HTMLElement, json: string, predator = "肉食") {
   const m = JSON.parse(json) as Mimicry;
   const pct = (v: number | null | undefined) => v == null ? "—" : (v * 100).toFixed(0) + "%";
   const num = (v: number | null | undefined) => v == null ? "—" : v.toFixed(2);
   const table = document.createElement("table");
   table.className = "mimicry-table";
   const head = table.insertRow();
-  for (const text of ["", "個体数", "肉食に避けられる", "襲われやすさ"]) {
+  for (const text of ["", "個体数", predator + "に避けられる", "襲われやすさ"]) {
     const th = document.createElement("th"); th.textContent = text; head.append(th);
   }
   for (const [key, label] of GROUP_LABELS) {

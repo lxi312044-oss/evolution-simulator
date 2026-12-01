@@ -333,7 +333,9 @@ function render(){
     // Issue #72: mimicry indicators change at the 100-tick census; recompute only then.
     if (Math.floor(tick / 100) !== mimicryBucket) {
       mimicryBucket = Math.floor(tick / 100);
-      drawMimicry(el("mimicry"), simulation.mimicry_json());
+      // Issue #85: in the one-body world the predators are hunters (diet value 0.3 and above).
+      if (diets.length) drawMimicry(el("mimicry"), simulation.predator_mimicry_json(), "狩る側");
+      else drawMimicry(el("mimicry"), simulation.mimicry_json());
     }
     // The third series counts carnivores, or hunters (diet value 0.3 and above) in the one-body world.
     const counts = [simulation.plant_count(), simulation.herbivore_count(), simulation.carnivore_count() + levels[1] + levels[2]];

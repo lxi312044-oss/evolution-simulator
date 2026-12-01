@@ -539,6 +539,30 @@ impl Simulation {
         self.world.species_summary_json()
     }
 
+    /// Issue #85 (display): the mimicry indicators with this world's predators (carnivores, or
+    /// hunters at diet value 0.3 or above in the one-body world), in the shape of `mimicry_json`.
+    pub fn predator_mimicry_json(&self) -> String {
+        let p = self.world.predator_mimicry();
+        let per = |f: &dyn Fn(usize) -> serde_json::Value| -> serde_json::Value {
+            ["defended", "mimic", "other"]
+                .iter()
+                .enumerate()
+                .map(|(g, name)| (name.to_string(), f(g)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        serde_json::json!({
+            "counts": per(&|g| p.counts[g].into()),
+            "avoided_by_carnivores": per(&|g| p.avoided[g].into()),
+            "attacks_per_1000_individual_ticks": per(&|g| (p.exposure[g] > 0)
+                .then(|| p.attacks[g] as f64 * 1000. / p.exposure[g] as f64)
+                .into()),
+            "mimic_share_of_undefended": p.mimic_share,
+            "predators": p.predators,
+        })
+        .to_string()
+    }
+
     /// Issue #72: mimicry indicators (herbivore groups, avoidance and attack rates).
     pub fn mimicry_json(&self) -> String {
         self.world.mimicry_json()
