@@ -61,7 +61,7 @@ let frameStart = 0;
 let frameCount = 0;
 let renderMs = 0;
 let stepMs = 0;
-let observedPresent = [false, false, false];
+let observedPresent = [false, false, false, false];
 let lineage: unknown[] | null = null;
 let lineageFinished = false;
 let latestLineageSample: unknown = null;
@@ -255,7 +255,7 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  } catch (e) { next.free(); throw e; }
  playing=false; el("play").textContent="再生";
  previous?.free(); simulation=next; activeConfig=nextConfig; activeCondition=condition;
- latestLineageSample=null; lineageFinished=false; populationTrend.length=0; priorTick=-1; mimicryBucket=-1; observedPresent=[false,false,false]; map.reset(); ecology.reset();
+ latestLineageSample=null; lineageFinished=false; populationTrend.length=0; priorTick=-1; mimicryBucket=-1; observedPresent=[false,false,false,false]; map.reset(); ecology.reset();
  if (dev) { resetLog(); settings.load(JSON.parse(simulation.effective_config_json())); }
  el("pending").textContent="編集中の設定は実行中の設定と一致しています";
  el("settings-error").textContent="";
@@ -306,14 +306,19 @@ function render(){
   el("births").textContent=String(simulation.births());
   el("deaths").textContent=String(simulation.deaths());
   }
-  el("plants").textContent=String(simulation.plant_count());
-  el("animals").textContent=String(simulation.herbivore_count());
-  el("carnivores").textContent=String(simulation.carnivore_count());
-  // Issue #85: in the one-body world, the diet value decides who hunts (0.3 and above).
+  // Issue #85: in the one-body world, animals are counted by diet value
+  // (herbivore < 0.3, omnivore 0.3-0.7, carnivore 0.7 and above); the value decides who hunts.
   const diets=JSON.parse(simulation.animal_diet_snapshot_json()) as number[];
+  const unified=diets.length>0;
   const levels=[0,0,0];
   for(const d of diets)levels[d<0.3?0:d<0.7?1:2]++;
-  el("diet-levels").textContent=diets.length?levels.join(" / "):"—";
+  const herbivores=unified?levels[0]:simulation.herbivore_count();
+  const omnivores=unified?levels[1]:0;
+  const carnivores=simulation.carnivore_count()+(unified?levels[2]:0);
+  el("plants").textContent=String(simulation.plant_count());
+  el("animals").textContent=String(herbivores);
+  el("omnivores").textContent=unified?String(omnivores):"—";
+  el("carnivores").textContent=String(carnivores);
   const shapes=JSON.parse(simulation.animal_shape_snapshot_json()) as number[][];
   diets.forEach((d,i)=>{if(shapes[i])shapes[i]=[...shapes[i],d];});
   const {width,height,land_columns:columns,land_rows:rows}=activeConfig.world;
@@ -329,7 +334,7 @@ function render(){
   const tick = Number(simulation.tick_count());
   if (tick !== priorTick) {
     priorTick = tick;
-    ecology.updateSpecies(simulation.species_summary_json());
+    ecology.updateSpecies(simulation.species_summary_json(), simulation.species_diet_levels_json());
     // Issue #72: mimicry indicators change at the 100-tick census; recompute only then.
     if (Math.floor(tick / 100) !== mimicryBucket) {
       mimicryBucket = Math.floor(tick / 100);
@@ -337,17 +342,18 @@ function render(){
       if (diets.length) drawMimicry(el("mimicry"), simulation.predator_mimicry_json(), "狩る側");
       else drawMimicry(el("mimicry"), simulation.mimicry_json());
     }
-    // The third series counts carnivores, or hunters (diet value 0.3 and above) in the one-body world.
-    const counts = [simulation.plant_count(), simulation.herbivore_count(), simulation.carnivore_count() + levels[1] + levels[2]];
+    const counts = [simulation.plant_count(), herbivores, omnivores, carnivores];
     counts.forEach((n, i) => { observedPresent[i] ||= n > 0; });
-    const names = ["植物", "草食", diets.length ? "狩る側（食性の値0.3以上）" : "肉食"];
+    const names = ["植物", "草食", "雑食", "肉食"];
     el("extinction").textContent = counts.flatMap((n, i) => !n && observedPresent[i] ? [names[i] + "がいなくなりました"] : []).join("／");
     populationTrend.push(counts);
     if (populationTrend.length > 120) populationTrend.shift();
     const trend = el("population-trend") as HTMLCanvasElement;
     const g = trend.getContext("2d")!;
     g.clearRect(0,0,trend.width,trend.height);
-    ["#83d990","#8cc7f0","#f7ad77"].forEach((color,i) => {
+    ["#83d990","#8cc7f0","#c9a3f2","#f7ad77"].forEach((color,i) => {
+      // The omnivore line (purple) is drawn only in the one-body world.
+      if (i === 2 && !unified) return;
       g.strokeStyle=color;g.beginPath();
       const peak=Math.max(1,...populationTrend.map(row=>row[i]));
       populationTrend.forEach((row,j)=>{
@@ -573,7 +579,6 @@ async function main(){
     fast: ["herbivore", [60, 4.5, 0.2, 0.5], [0.3, 0.75, 0.4]],
     shell: ["herbivore", [60, 2.5, 0.2, 0.65], [0.3, 0.75, 0.4]],
     omnivore: ["herbivore", [60, 2.5, 0.2, 0.5, 0.5], [0.3, 0.75, 0.4]],
-    hunter: ["herbivore", [60, 2.5, 0.2, 0.5, 0.9], [0.3, 0.75, 0.4]],
   };
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>("canvas[data-legend]")) {
     const [kind, traits, rgb] = samples[canvas.dataset.legend!];

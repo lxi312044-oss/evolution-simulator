@@ -1,6 +1,8 @@
 // Issue #66 / #67: species ranking and event log (left panel).
 type Id = [number, number];
 type Kind = "plant" | "herbivore" | "carnivore";
+// Issue #85: the ranking tabs also show omnivores in the one-body world.
+type Tab = Kind | "omnivore";
 
 interface SpeciesEntry {
   id: number; rank: number; label: string | null; name: string; count: number; share: number;
@@ -10,7 +12,9 @@ interface KindSummary { total: number; living_species: number; extinct_species: 
 interface Summary { tick: number; kinds: Record<Kind, KindSummary> }
 interface SimEvent { tick: number; code: string; message: string; entity: Id | null; species: number | null }
 
-const KIND_LABELS: Record<Kind, string> = { plant: "植物", herbivore: "草食", carnivore: "肉食" };
+const KIND_LABELS: Record<Tab, string> = { plant: "植物", herbivore: "草食", omnivore: "雑食", carnivore: "肉食" };
+/** Issue #85: diet level shown by each animal tab in the one-body world. */
+const TAB_LEVEL: Partial<Record<Tab, number>> = { herbivore: 0, omnivore: 1, carnivore: 2 };
 const SHOWN = 8;
 const MAX_LOG = 200;
 const EVENT_ICON: Record<string, string> = {
@@ -20,8 +24,10 @@ const EVENT_ICON: Record<string, string> = {
 };
 
 export class EcologyPanel {
-  private kind: Kind = "herbivore";
+  private kind: Tab = "herbivore";
   private summary?: Summary;
+  /** Issue #85: living members of each animal species by diet level (one-body world only). */
+  private levels: Record<string, [number, number, number]> = {};
   private events: SimEvent[] = [];
   private notice?: { element: HTMLElement; timer: number };
   private cursor = new Map<number, number>();
@@ -30,26 +36,43 @@ export class EcologyPanel {
     private log: HTMLElement, private focus: (id: Id) => boolean,
     private member: (species: number, n: number) => Id | null) {
     for (const button of tabs.querySelectorAll<HTMLButtonElement>("button[data-kind]")) {
-      button.onclick = () => { this.kind = button.dataset.kind as Kind; this.drawRanking(); };
+      button.onclick = () => { this.kind = button.dataset.kind as Tab; this.drawRanking(); };
     }
     this.drawLog();
   }
 
   reset() {
     this.summary = undefined;
+    this.levels = {};
     this.events = [];
     this.cursor.clear();
     this.drawRanking();
     this.drawLog();
   }
 
-  updateSpecies(json: string) {
+  updateSpecies(json: string, levels = "{}") {
     const next = JSON.parse(json) as Summary;
     // The summary only changes at the census; redrawing less often keeps rows clickable.
     if (this.summary && next.tick - next.tick % 100 === this.summary.tick - this.summary.tick % 100
       && next.tick >= this.summary.tick) return;
     this.summary = next;
+    this.levels = JSON.parse(levels);
     this.drawRanking();
+  }
+
+  /** Issue #85: in the one-body world, animal species split by their members' diet levels. */
+  private tabData(): KindSummary | undefined {
+    if (!this.summary) return undefined;
+    const level = TAB_LEVEL[this.kind];
+    const unified = Object.keys(this.levels).length > 0;
+    if (!unified || level === undefined) return this.kind === "omnivore" ? undefined : this.summary.kinds[this.kind as Kind];
+    const species = this.summary.kinds.herbivore.species
+      .map(s => ({ ...s, count: this.levels[String(s.id)]?.[level] ?? 0 }))
+      .filter(s => s.count > 0)
+      .sort((a, b) => b.count - a.count || a.id - b.id);
+    const total = species.reduce((n, s) => n + s.count, 0);
+    species.forEach((s, i) => { s.share = s.count / total; s.rank = i + 1; s.label = null; });
+    return { total, living_species: species.length, extinct_species: -1, species };
   }
 
   addEvents(json: string) {
@@ -63,13 +86,17 @@ export class EcologyPanel {
   private drawRanking() {
     for (const button of this.tabs.querySelectorAll<HTMLButtonElement>("button[data-kind]"))
       button.setAttribute("aria-pressed", String(button.dataset.kind === this.kind));
-    const data = this.summary?.kinds[this.kind];
+    const data = this.tabData();
     if (!data) {
       this.totals.textContent = "";
-      this.ranking.replaceChildren(empty("Tickを進めると種の集計が表示されます（100 Tickごと）。"));
+      this.ranking.replaceChildren(empty(this.kind === "omnivore" && this.summary
+        ? "雑食は、一つの体（Issue #85 のプリセット）のときに表示します。"
+        : "Tickを進めると種の集計が表示されます（100 Tickごと）。"));
       return;
     }
-    this.totals.textContent = `生存 ${data.living_species}種 · 絶滅 ${data.extinct_species}種 · ${data.total}個体`;
+    this.totals.textContent = data.extinct_species < 0
+      ? `${data.living_species}種 · ${data.total}個体（食性の値で分けた数）`
+      : `生存 ${data.living_species}種 · 絶滅 ${data.extinct_species}種 · ${data.total}個体`;
     if (!data.species.length) {
       this.ranking.replaceChildren(empty(KIND_LABELS[this.kind] + "は現在いません。"));
       return;

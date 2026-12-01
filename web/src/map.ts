@@ -199,7 +199,7 @@ export class EcosystemMap {
     const title = document.createElement("strong");
     // Issue #85: in the one-body world, name the diet level of the animal.
     const diet = typeof data.diet === "number" ? data.diet : undefined;
-    const name = diet === undefined ? species[kind] : diet < 0.3 ? "草食の段" : diet < 0.7 ? "雑食の段" : "肉食の段";
+    const name = diet === undefined ? species[kind] : diet < 0.3 ? "草食" : diet < 0.7 ? "雑食" : "肉食";
     title.textContent = name + "  #" + (data.id as Id).join(":");
     const color = document.createElement("span");
     color.className = "swatch";
