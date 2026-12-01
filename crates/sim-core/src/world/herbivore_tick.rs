@@ -893,6 +893,10 @@ impl World {
                 if let Some(memory) = self.plant_color_learning.get_mut(&self.animals.items[i].id) {
                     memory.decay(h.color_memory_decay_per_tick);
                 }
+                // Issue #85 stage 2 (B): a separate prey memory forgets at the same rate.
+                if let Some(memory) = self.unified.prey_memory.get_mut(&self.animals.items[i].id) {
+                    memory.decay(h.color_memory_decay_per_tick);
+                }
             }
             // Clearance and physiological damage; HP is a health state, not a resource balance.
             if self.config.toxin.enabled {
@@ -900,6 +904,13 @@ impl World {
                 let animal = &mut self.animals.items[i];
                 let mut memory = if h.color_learning_enabled {
                     self.plant_color_learning.get_mut(&animal.id)
+                } else {
+                    None
+                };
+                // Issue #85 stage 2 (B): toxin harm is shared with a separate prey memory in
+                // proportion to the load each memory tracks (empty unless prey_memory_separate).
+                let mut prey_memory = if h.color_learning_enabled {
+                    self.unified.prey_memory.get_mut(&animal.id)
                 } else {
                     None
                 };
@@ -930,6 +941,14 @@ impl World {
                                 step.damage,
                             );
                         }
+                        if let Some(memory) = prey_memory.as_deref_mut() {
+                            memory.observe_damage(
+                                toxin_type,
+                                load,
+                                step.remaining_load,
+                                step.damage,
+                            );
+                        }
                         self.diagnostics.toxin_clearance_total += step.cleared;
                         self.diagnostics.resistance_prevented_damage_total += step.prevented_damage;
                         animal.lifetime_prevented_damage += step.prevented_damage;
@@ -947,6 +966,9 @@ impl World {
                     }
                 }
                 if let Some(memory) = memory {
+                    memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
+                }
+                if let Some(memory) = prey_memory {
                     memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
                 }
                 self.diagnostics.toxin_clearance_total += result.cleared;
@@ -1140,6 +1162,7 @@ impl World {
                 self.animal_toxins.remove_herbivore(&a);
             }
             self.plant_color_learning.remove(&a.id);
+            self.unified.prey_memory.remove(&a.id);
             self.hungry_color_recovery.remove(&a.id);
             self.diet.remove(a.id);
             self.risk.remove(a.id);

@@ -1,6 +1,7 @@
 //! Issue #85 (opt-in, stage 1): one body for all animals; the diet value is a gradient of
 //! behavior. See `UnifiedBodySettings` for the rules. Nothing here runs unless
 //! `diet_gene.unified` is set, and it never draws from the ecology RNG.
+use super::plant_color_learning::PlantColorMemory;
 use super::World;
 use crate::config::UnifiedBodySettings;
 use crate::entity::EntityId;
@@ -90,6 +91,8 @@ pub struct UnifiedBook {
     chasing: BTreeMap<EntityId, EntityId>,
     /// Ticks until each hunter may bite again.
     cooldown: BTreeMap<EntityId, u32>,
+    /// Stage 2 (B): each hunter's memory of prey colors, when kept apart from plant colors.
+    pub(super) prey_memory: BTreeMap<EntityId, PlantColorMemory>,
     pub debug: UnifiedDebug,
 }
 
@@ -290,13 +293,12 @@ impl World {
                 super::animal_toxin::visible_color(self.animals.items[first].genes.body_color);
             if level > 0
                 && self
-                    .plant_color_learning
-                    .get(&id)
+                    .unified_prey_memory(id, u.prey_memory_separate)
                     .is_some_and(|m| m.has_harm_for_color(color))
             {
                 self.unified.debug.harm_known[class] += 1;
             }
-            if u.prey_color_learning && !self.unified_allows(i, first) {
+            if u.prey_color_learning && !self.unified_allows(i, first, u.prey_memory_separate) {
                 self.unified.debug.prey_refused[class] += 1;
                 self.unified.debug.refused_by_level[level][class] += 1;
                 if level > 0 {
@@ -304,7 +306,9 @@ impl World {
                 }
                 nearest = self
                     .unified_near(x, y)
-                    .filter(|&j| eligible(self, j) && self.unified_allows(i, j))
+                    .filter(|&j| {
+                        eligible(self, j) && self.unified_allows(i, j, u.prey_memory_separate)
+                    })
                     .min_by(by_distance)?;
             }
         }
@@ -409,11 +413,34 @@ impl World {
         usize::from(!self.herbivore_is_toxic(self.animals.items[j].id))
     }
 
+    /// The memory animal `id` keeps prey colors in: its own prey memory when `separate`
+    /// (stage 2 B), else the plant-color memory.
+    fn unified_prey_memory(&self, id: EntityId, separate: bool) -> Option<&PlantColorMemory> {
+        if separate {
+            self.unified.prey_memory.get(&id)
+        } else {
+            self.plant_color_learning.get(&id)
+        }
+    }
+
+    /// As `unified_prey_memory`, created when missing.
+    pub(super) fn unified_prey_memory_mut(
+        &mut self,
+        id: EntityId,
+        separate: bool,
+    ) -> &mut PlantColorMemory {
+        if separate {
+            self.unified.prey_memory.entry(id).or_default()
+        } else {
+            self.plant_color_learning.entry(id).or_default()
+        }
+    }
+
     /// Whether hunter `i`'s color memory allows prey `j` at its current hunger (stage 2).
-    fn unified_allows(&self, i: usize, j: usize) -> bool {
+    fn unified_allows(&self, i: usize, j: usize, separate: bool) -> bool {
         let h = &self.config.herbivores;
         let hunter = &self.animals.items[i];
-        let Some(memory) = self.plant_color_learning.get(&hunter.id) else {
+        let Some(memory) = self.unified_prey_memory(hunter.id, separate) else {
             return true;
         };
         let capacity = f64::from(hunter.genes.adult_max_hp) * h.max_energy_per_hp;
@@ -523,11 +550,11 @@ impl World {
         };
         let (bite_n, bite_e) = (c.bite_nutrients, c.bite_energy);
         let (bonus_n, bonus_e) = (c.kill_bonus_nutrients, c.kill_bonus_energy);
-        let learn = u.prey_color_learning;
+        let (learn, separate) = (u.prey_color_learning, u.prey_memory_separate);
         let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
         let (eaten, _) = take(self, bite_n, bite_e)?;
         if u.prey_toxins {
-            let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn);
+            let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn, separate);
             self.unified.debug.toxin_dose += dose;
         }
         let hunter_id = self.animals.items[i].id;
@@ -555,7 +582,8 @@ impl World {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
                 let (eaten, _) = take(self, bonus_n, bonus_e)?;
                 if u.prey_toxins {
-                    let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn);
+                    let dose =
+                        self.unified_transfer_toxin(j, i, body_before, eaten, learn, separate);
                     self.unified.debug.toxin_dose += dose;
                 }
             }
@@ -579,9 +607,7 @@ impl World {
             self.unified.debug.counter_energy += injury;
             self.unified.chasing.remove(&hunter_id);
             if learn_injury {
-                self.plant_color_learning
-                    .entry(hunter_id)
-                    .or_default()
+                self.unified_prey_memory_mut(hunter_id, separate)
                     .observe_injury(
                         super::animal_toxin::visible_color(prey_color),
                         requested / 60.,

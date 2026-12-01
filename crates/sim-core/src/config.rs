@@ -129,6 +129,12 @@ pub struct UnifiedBodySettings {
     /// rules). Needs herbivores.color_learning_enabled.
     #[serde(skip_serializing_if = "is_false")]
     pub prey_color_learning: bool,
+    /// Stage 2 (B): prey colors go to a memory of their own instead of the plant-color memory
+    /// (one body, two memories). Toxin harm is shared between the two memories in proportion to
+    /// the load each one tracks; forgetting and the hunger rule are the herbivore settings.
+    /// Needs prey_color_learning.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_memory_separate: bool,
 }
 
 impl Default for UnifiedBodySettings {
@@ -144,6 +150,7 @@ impl Default for UnifiedBodySettings {
             prey_non_kin: false,
             prey_toxins: false,
             prey_color_learning: false,
+            prey_memory_separate: false,
         }
     }
 }
@@ -1281,6 +1288,7 @@ impl SimulationConfig {
                     || (u.species_diet_gap > 0. && !u.prey_other_species)
                     || (u.prey_non_kin && u.prey_other_species)
                     || (u.prey_color_learning && !self.herbivores.color_learning_enabled)
+                    || (u.prey_memory_separate && !u.prey_color_learning)
                 {
                     return Err(concat!(
                         "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
@@ -1288,7 +1296,8 @@ impl SimulationConfig {
                         "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上、最大の傷は0〜100、",
                         "牙のコストは0〜1、種の食性の差は0〜1（prey_other_species と一緒に）で指定し、",
                         "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。",
-                        "獲物の色の学習には草食の色学習（herbivores.color_learning_enabled）が必要です。"
+                        "獲物の色の学習には草食の色学習（herbivores.color_learning_enabled）が必要です。",
+                        "獲物の記憶を分ける設定（prey_memory_separate）には獲物の色の学習（prey_color_learning）が必要です。"
                     )
                     .into());
                 }

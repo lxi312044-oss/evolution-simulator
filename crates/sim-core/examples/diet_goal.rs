@@ -91,13 +91,14 @@ fn config_for(arm: &str) -> SimulationConfig {
                 c.herbivores.counterattack_strength_threshold = percent(&t[1..]);
             }
             // Issue #85 stage 2: PT prey toxins and counterattack; PL prey color learning.
-            "PT" | "PL" => {
+            // PS: prey colors in a memory of their own (stage 2 B).
+            "PT" | "PL" | "PS" => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
-                let u = u.expect("PT / PL need UN<n>");
-                if token == "PT" {
-                    u.prey_toxins = true;
-                } else {
-                    u.prey_color_learning = true;
+                let u = u.expect("PT / PL / PS need UN<n>");
+                match token {
+                    "PT" => u.prey_toxins = true,
+                    "PL" => u.prey_color_learning = true,
+                    _ => u.prey_memory_separate = true,
                 }
             }
             t if t.len() > 2

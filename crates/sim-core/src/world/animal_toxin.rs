@@ -458,7 +458,7 @@ impl World {
     /// proportion to the body nutrients eaten, into the hunter's own toxin load (kind 0 to
     /// `toxin_load`, others to `typed_load`), as `transfer_animal_toxin` does for carnivores.
     /// With `learn`, the dose is recorded with the prey's visible color in the hunter's color
-    /// memory. Returns the total dose.
+    /// memory (its own prey memory when `separate`). Returns the total dose.
     pub(super) fn unified_transfer_toxin(
         &mut self,
         prey: usize,
@@ -466,6 +466,7 @@ impl World {
         body_n: f64,
         eaten_n: f64,
         learn: bool,
+        separate: bool,
     ) -> f64 {
         if body_n <= 0. || eaten_n <= 0. {
             return 0.;
@@ -495,6 +496,9 @@ impl World {
                 if let Some(memory) = self.plant_color_learning.get_mut(&prey_id) {
                     memory.observe_damage(kind, before, after, 0.);
                 }
+                if let Some(memory) = self.unified.prey_memory.get_mut(&prey_id) {
+                    memory.observe_damage(kind, before, after, 0.);
+                }
             }
             let produced = self
                 .animal_toxins
@@ -514,9 +518,7 @@ impl World {
             h.lifetime_toxin_dose += dose;
             h.lifetime_typed_dose[kind] += dose;
             if learn {
-                self.plant_color_learning
-                    .entry(hunter_id)
-                    .or_default()
+                self.unified_prey_memory_mut(hunter_id, separate)
                     .ingest(color, kind, dose);
             }
             self.animal_toxins.transferred_produced[kind] += produced;
