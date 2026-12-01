@@ -668,3 +668,32 @@ fn a_hunter_eats_a_carcass_and_learns_its_toxin() {
         "the carcass color was not learned"
     );
 }
+
+/// Issue #90 stage 0 (observation): every hunting tick is counted as a hunt, and every tick
+/// spent going to a plant is counted once by reserve.
+#[test]
+fn why_counts_match_hunts_and_plant_ticks() {
+    use super::unified::{WHY_COUNT, WHY_HUNT};
+    let mut w = fixture(0.3);
+    w.step(60).unwrap();
+    let d = &w.unified.debug;
+    assert!(d.hunt_ticks > 0, "never hunted");
+    let hunts: u64 = d.why.iter().map(|c| c[WHY_HUNT]).sum();
+    assert_eq!(hunts, d.hunt_ticks);
+    assert!(
+        d.why[3][WHY_HUNT] > 0,
+        "the 0.95 hunter is not in the top class"
+    );
+    let plant: u64 = d.why_plant.iter().flatten().sum();
+    let by_reserve: u64 = d.plant_reserve.iter().flatten().sum();
+    assert_eq!(plant, by_reserve);
+    for c in 0..4 {
+        for r in 0..WHY_COUNT {
+            assert!(d.why_plant[c][r] <= d.why[c][r]);
+        }
+    }
+    assert!(
+        d.why.iter().flatten().sum::<u64>() > hunts,
+        "the prey was never counted"
+    );
+}

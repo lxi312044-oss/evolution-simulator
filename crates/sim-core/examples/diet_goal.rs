@@ -392,8 +392,23 @@ fn header() -> String {
         ]
         .map(String::from),
     );
+    // Issue #90 stage 0 (observation): animal-ticks by diet class and by why the animal hunted
+    // or did not; of those, ticks it moved to a plant; plant ticks by reserve fraction.
+    for what in ["why", "why_plant"] {
+        for c in 0..4 {
+            h.extend(WHY_NAMES.map(|r| format!("{what}_d{c}_{r}")));
+        }
+    }
+    for c in 0..4 {
+        h.extend(["lo", "mid", "hi"].map(|b| format!("plant_reserve_d{c}_{b}")));
+    }
     h.join(",")
 }
+
+/// Issue #90 stage 0: column names of the `WHY_*` reasons, in their order.
+const WHY_NAMES: [&str; 8] = [
+    "full", "flee", "carcass", "hunt", "noprey", "refused", "graze", "draw",
+];
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -561,6 +576,13 @@ fn main() {
                 [k.eaten_n, k.eaten_e, k.dose, k.returned_n, k.returned_e]
                     .map(|x| format!("{x:.4}")),
             );
+            let u = &w.unified.debug;
+            for counts in u.why.iter().chain(u.why_plant.iter()) {
+                row.extend(counts.iter().map(|n| n.to_string()));
+            }
+            for counts in u.plant_reserve {
+                row.extend(counts.map(|n| n.to_string()));
+            }
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

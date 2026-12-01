@@ -552,6 +552,34 @@ impl World {
                 a.exploration_heading = vy.atan2(vx);
                 (x + vx * speed, y + vy * speed, None)
             };
+            // Issue #90 stage 0 (observation): why the animal hunted or did not, and whether
+            // it went to a plant instead (reads only).
+            if unified.is_some() {
+                use super::unified::{why_class, WHY_CARCASS, WHY_FLEE, WHY_FULL};
+                let why = if !may_hunt {
+                    WHY_FULL
+                } else if matches!(action, Action::Flee | Action::StandGround) {
+                    WHY_FLEE
+                } else if scavenge.is_some() {
+                    WHY_CARCASS
+                } else {
+                    self.unified.why
+                };
+                let class = why_class(self.unified_value(i));
+                let d = &mut self.unified.debug;
+                d.why[class][why] += 1;
+                if plant_id.is_some() {
+                    d.why_plant[class][why] += 1;
+                    let bin = if risk_reserve_fraction < 0.3 {
+                        0
+                    } else if risk_reserve_fraction < 0.6 {
+                        1
+                    } else {
+                        2
+                    };
+                    d.plant_reserve[class][bin] += 1;
+                }
+            }
             let (dx, dy) = g.delta(x, y, tx, ty);
             let dist = (dx * dx + dy * dy).sqrt();
             let energy = self.resources.energy_balance(reserve).unwrap_or(0.).max(0.);

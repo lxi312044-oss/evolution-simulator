@@ -70,6 +70,47 @@ pub struct UnifiedDebug {
     /// H1 (observation): bites (with the kill meal) from which the hunter ate but received no
     /// toxin, by the prey's inherited toxic trait [toxic, non-toxic].
     pub safe_bites: [u64; 2],
+    /// Issue #90 stage 0 (observation): animal-ticks by diet class (`why_class`) and by why
+    /// the animal hunted or did not (`WHY_*`, the first that applies).
+    pub why: [[u64; WHY_COUNT]; 4],
+    /// Issue #90 stage 0: of those, ticks in which the animal moved to a plant.
+    pub why_plant: [[u64; WHY_COUNT]; 4],
+    /// Issue #90 stage 0: ticks in which the animal moved to a plant, by diet class and by its
+    /// reserve fraction [below 0.3, 0.3 to below 0.6, 0.6 and above].
+    pub plant_reserve: [[u64; 3]; 4],
+}
+
+/// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
+/// Full stomach (not looking for food).
+pub const WHY_FULL: usize = 0;
+/// Fleeing or standing its ground.
+pub const WHY_FLEE: usize = 1;
+/// Going for a carcass (Issue #89).
+pub const WHY_CARCASS: usize = 2;
+/// Hunting (still chasing, or a new chase).
+pub const WHY_HUNT: usize = 3;
+/// No animal it may hunt in sight.
+pub const WHY_NO_PREY: usize = 4;
+/// Animals it may hunt in sight, but its memory refuses every one of their colors.
+pub const WHY_REFUSED: usize = 5;
+/// With `optimal_foraging`: the hunt would not pay more per tick than grazing.
+pub const WHY_GRAZE: usize = 6;
+/// Without `optimal_foraging`: the draw against the diet value said no.
+pub const WHY_DRAW: usize = 7;
+pub const WHY_COUNT: usize = 8;
+
+/// Issue #90 stage 0 (observation): diet class [below 0.3, 0.3 to below 0.5, 0.5 to below
+/// 0.7, 0.7 and above].
+pub fn why_class(value: f64) -> usize {
+    if value < 0.3 {
+        0
+    } else if value < 0.5 {
+        1
+    } else if value < 0.7 {
+        2
+    } else {
+        3
+    }
 }
 
 /// E1 (observation): the Issue #76 mimicry indicators with the predators of this world:
@@ -134,6 +175,9 @@ pub struct UnifiedBook {
     /// Stage 3 (observation): for each living hunter (diet value 0.3 or above), the tick its
     /// hunter lineage was founded (birth of a hunter to a non-hunter parent); absent = 0.
     pub(super) hunter_lineage: BTreeMap<EntityId, u64>,
+    /// Issue #90 stage 0 (observation): why the last `unified_choose_prey` call did or did
+    /// not hunt (`WHY_*`).
+    pub(super) why: usize,
     pub debug: UnifiedDebug,
 }
 
@@ -424,6 +468,8 @@ impl World {
         u: &UnifiedBodySettings,
     ) -> Option<usize> {
         let margin = u.prey_margin;
+        // Issue #90 stage 0 (observation): set before each way out.
+        self.unified.why = WHY_NO_PREY;
         let own = *self.unified.values.get(i)?;
         let id = self.animals.items[i].id;
         let other = u.prey_other_species || u.prey_non_kin;
@@ -444,6 +490,7 @@ impl World {
                 .find(|&j| self.animals.items[j].id == prey);
             if let Some(j) = found.filter(|&j| eligible(self, j)) {
                 self.unified.debug.hunt_ticks += 1;
+                self.unified.why = WHY_HUNT;
                 return Some(j);
             }
             self.unified.chasing.remove(&id);
@@ -506,6 +553,7 @@ impl World {
                 if level > 0 {
                     self.unified.debug.refused_strength[strength] += 1;
                 }
+                self.unified.why = WHY_REFUSED;
                 nearest = self
                     .unified_near(x, y)
                     .filter(|&j| {
@@ -538,6 +586,7 @@ impl World {
                 .min(self.resources.energy_balance(p.reserve).unwrap_or(0.));
             let hunt = own.powf(k) * meal / (approach + bites * f64::from(u.bite_cooldown_ticks));
             if hunt <= graze {
+                self.unified.why = WHY_GRAZE;
                 return None;
             }
         } else {
@@ -548,6 +597,7 @@ impl World {
                 self.tick,
             );
             if draw >= own {
+                self.unified.why = WHY_DRAW;
                 return None;
             }
         }
@@ -555,6 +605,7 @@ impl World {
             .chasing
             .insert(id, self.animals.items[nearest].id);
         self.unified.debug.hunt_ticks += 1;
+        self.unified.why = WHY_HUNT;
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(nearest);
             self.unified.debug.hunts_started[class] += 1;
