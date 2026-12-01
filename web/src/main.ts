@@ -92,6 +92,8 @@ const settings = editor(el("settings-groups"), () => el("pending").textContent =
 el("zoom-in").onclick = () => map.scale(1.25);
 el("zoom-out").onclick = () => map.scale(0.8);
 el("center-map").onclick = () => map.center();
+const follow = el("follow-selected") as HTMLInputElement;
+follow.onchange = () => map.setFollow(follow.checked);
 const buttons=[el("step"),el("step100"),el("step500"),el("step1000"),el("play"),el("reset"),el("apply"),el("compare"),el("export-log"),el("export-config"),el("import-config")] as HTMLButtonElement[];
 type Config = Omit<typeof config, "herbivores"> & {
   herbivores: typeof config.herbivores & { hungry_color_recheck_enabled?: boolean };

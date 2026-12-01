@@ -13,6 +13,10 @@ export class EcosystemMap {
   private hits: { id: Id; kind: Kind; x: number; y: number; radius: number }[] = [];
   private detailOpen?: boolean;
   private drag?: { x: number; y: number; dx: number; dy: number; moved: boolean };
+  /** The camera keeps the selected individual in the middle while it moves (display only). */
+  private follow = true;
+  /** Dragging the map pauses following until an individual is selected again. */
+  private followPaused = false;
   private context: CanvasRenderingContext2D;
   private world?: { width: number; height: number };
 
@@ -35,6 +39,7 @@ export class EcosystemMap {
       const drag = this.drag;
       if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 5) return;
       drag.moved = true;
+      this.followPaused = true;
       this.offset = [drag.dx + x - drag.x, drag.dy + y - drag.y];
       this.clamp();
       redraw();
@@ -48,6 +53,7 @@ export class EcosystemMap {
       const [index, generation] = list.value.split(":").map(Number);
       this.selection = [index, generation];
       this.removed = false;
+      this.followPaused = false;
       redraw();
     };
   }
@@ -76,7 +82,24 @@ export class EcosystemMap {
   center() {
     this.zoom = 1;
     this.offset = [0, 0];
+    this.followPaused = true;
     this.redraw();
+  }
+
+  /** Turn camera following on or off (the checkbox next to the map tools). */
+  setFollow(on: boolean) {
+    this.follow = on;
+    this.followPaused = false;
+    this.redraw();
+  }
+
+  /** Put world position (x, y) in the middle of the canvas at the current zoom. */
+  private aim(x: number, y: number) {
+    if (!this.world) return;
+    const { width, height } = this.canvas;
+    this.offset = [width / 2 - x * width / this.world.width * this.zoom,
+      height / 2 - y * height / this.world.height * this.zoom];
+    this.clamp();
   }
 
   /** Select an entity and zoom to it; false when it no longer exists (Issue #67). */
@@ -84,13 +107,11 @@ export class EcosystemMap {
     const data = JSON.parse(inspect(...id));
     if (!data || !this.world) return false;
     const [x, y] = data.position as [number, number];
-    const { width, height } = this.canvas;
     this.zoom = Math.max(this.zoom, 4);
-    this.offset = [width / 2 - x * width / this.world.width * this.zoom,
-      height / 2 - y * height / this.world.height * this.zoom];
-    this.clamp();
+    this.aim(x, y);
     this.selection = id;
     this.removed = false;
+    this.followPaused = false;
     this.list.hidden = true;
     this.redraw();
     return true;
@@ -113,6 +134,7 @@ export class EcosystemMap {
     this.list.hidden = matches.length < 2;
     this.selection = matches[0]?.id;
     this.removed = false;
+    this.followPaused = false;
     if (!this.selection) this.detail.textContent = "マップの個体を選択してください。";
     this.redraw();
   }
@@ -123,6 +145,12 @@ export class EcosystemMap {
     const ctx = this.context;
     this.world = world;
     const { width, height } = this.canvas;
+    // Look the selected individual up once per frame; the camera follows it when zoomed in.
+    const data = this.selection && !this.removed ? JSON.parse(inspect(...this.selection)) : undefined;
+    if (data && this.follow && !this.followPaused && this.zoom > 1) {
+      const [x, y] = data.position as [number, number];
+      this.aim(x, y);
+    }
     const sx = width / world.width * this.zoom, sy = height / world.height * this.zoom;
     const [ox, oy] = this.offset;
     ctx.fillStyle = "#0c1b18";
@@ -157,7 +185,6 @@ export class EcosystemMap {
       }
     }
     if (!this.selection || this.removed) return;
-    const data = JSON.parse(inspect(...this.selection));
     if (!data) {
       this.removed = true;
       this.detail.textContent = "個体 " + this.selection.join(":") + " は死亡または除去されました。";
