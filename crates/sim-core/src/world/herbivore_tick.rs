@@ -10,6 +10,10 @@ impl World {
         let g = self.geometry();
         // Issue #85 (opt-in): one body for all animals; snapshot values and positions.
         let unified = self.unified_settings();
+        // Issue #89 (opt-in): carcasses return a share to the soil and heat first.
+        if self.carcass_ticks() > 0 {
+            self.carcass_decay()?;
+        }
         if unified.is_some() {
             self.unified_begin_tick();
         }
@@ -468,13 +472,28 @@ impl World {
                 self.unified.debug.threat_ticks += 1;
             }
             let may_hunt = !h.satiety_enabled || self.animals.items[i].feeding_active;
+            // Issue #89 (opt-in): a hunter may go for a carcass instead of live prey.
+            let scavenge = match &unified {
+                Some(u)
+                    if u.carcass_ticks > 0
+                        && may_hunt
+                        && !matches!(action, Action::Flee | Action::StandGround) =>
+                {
+                    self.unified_choose_carcass(i, x, y, vision, speed, target.is_some(), u)
+                }
+                _ => None,
+            };
             let hunt = match &unified {
-                Some(u) if may_hunt && !matches!(action, Action::Flee | Action::StandGround) => {
+                Some(u)
+                    if scavenge.is_none()
+                        && may_hunt
+                        && !matches!(action, Action::Flee | Action::StandGround) =>
+                {
                     self.unified_choose_prey(i, x, y, vision, speed, target.is_some(), u)
                 }
                 _ => None,
             };
-            if hunt.is_some() {
+            if hunt.is_some() || scavenge.is_some() {
                 target = None;
             }
             let (tx, ty, plant_id) = if action == Action::Flee {
@@ -493,6 +512,9 @@ impl World {
                 (x + dx / norm * flee_speed, y + dy / norm * flee_speed, None)
             } else if action == Action::StandGround {
                 (x, y, None)
+            } else if let Some(k) = scavenge {
+                let c = &self.carcasses.items[k];
+                (c.x, c.y, None)
             } else if let Some(j) = hunt {
                 let p = &self.animals.items[j];
                 (p.x, p.y, None)
@@ -620,6 +642,9 @@ impl World {
             self.animals.items[i].target = plant_id;
             if let (Some(j), Some(u)) = (hunt, &unified) {
                 self.unified_bite(i, j, u)?;
+            }
+            if let (Some(k), Some(u)) = (scavenge, &unified) {
+                self.unified_eat_carcass(i, k, u)?;
             }
             self.animals.items[i].age = self.animals.items[i].age.saturating_add(1);
             self.animals.items[i].reproduction_cooldown = self.animals.items[i]
@@ -1195,7 +1220,7 @@ impl World {
                     "pre_removal",None,serde_json::json!({"trigger":if self.animals.items[i].hp<=0. {"hp_nonpositive"} else {"age_limit"}}));
             }
             // Issue #89 stage 0 (observation): the death's cause.
-            self.death_record(i);
+            let toxic = self.death_record(i);
             let last_index = self.animals.items.len() - 1;
             if i != last_index {
                 let moved = self.animals.items[last_index].id;
@@ -1211,6 +1236,8 @@ impl World {
                 }
             }
             let a = self.animals.items.swap_remove(i);
+            // Issue #89 (opt-in): the toxin it made, kept in its carcass.
+            let produced = self.animal_toxins.herbivore_stock(a.id);
             if self.config.animal_toxin.enabled {
                 self.animal_toxins.remove_herbivore(&a);
             }
@@ -1263,7 +1290,15 @@ impl World {
                 self.land
                     .cell_index(a.x, a.y, self.config.world.width, self.config.world.height);
             let detritus = self.land.cells[cell].detritus;
+            // Issue #89 (opt-in): the body stays as a carcass instead of returning at once.
+            let carcass = self.carcass_ticks() > 0;
+            if carcass {
+                self.carcass_from_death(&a, toxic, produced)?;
+            }
             for account in [a.body, a.reserve, a.stomach] {
+                if carcass {
+                    break;
+                }
                 let n = self.resources.nutrient_balance(account).unwrap_or(0.);
                 let e = self.resources.energy_balance(account).unwrap_or(0.);
                 if n > 0. {

@@ -148,6 +148,11 @@ pub struct UnifiedBodySettings {
     /// prey_toxins and prey_color_learning.
     #[serde(skip_serializing_if = "is_zero_f64")]
     pub prey_safe_meal_relief: f64,
+    /// Issue #89 (opt-in): Ticks a dead animal's body stays where it died as a carcass that
+    /// hunters (diet value 0.3 and above) can eat; 1/`carcass_ticks` of its N and E returns to
+    /// the soil and heat each Tick. 0: bodies return at once, as before.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub carcass_ticks: u32,
 }
 
 impl Default for UnifiedBodySettings {
@@ -166,6 +171,7 @@ impl Default for UnifiedBodySettings {
             prey_memory_separate: false,
             prey_learning_gain: 0.,
             prey_safe_meal_relief: 0.,
+            carcass_ticks: 0,
         }
     }
 }

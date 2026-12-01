@@ -8,7 +8,7 @@ use crate::entity::EntityId;
 use std::collections::BTreeMap;
 
 /// Salt of the stateless stream for the hunt-or-graze choice.
-const HUNT_SALT: u64 = 0x6875_6e74_5f63_686f;
+pub(super) const HUNT_SALT: u64 = 0x6875_6e74_5f63_686f;
 /// Grid cell; at least the largest vision or detection radius plus a tick of movement.
 const CELL: f32 = 120.;
 
@@ -125,7 +125,7 @@ pub struct UnifiedBook {
     /// The prey each hunter is chasing.
     chasing: BTreeMap<EntityId, EntityId>,
     /// Ticks until each hunter may bite again.
-    cooldown: BTreeMap<EntityId, u32>,
+    pub(super) cooldown: BTreeMap<EntityId, u32>,
     /// Stage 2 (B): each hunter's memory of prey colors, when kept apart from plant colors.
     pub(super) prey_memory: BTreeMap<EntityId, PlantColorMemory>,
     /// G3 (observation): the founder (an animal present at the start, or born from a
@@ -677,7 +677,7 @@ impl World {
 
     /// Whether hunter `i`'s color memory allows a prey of visible color `color` at its
     /// current hunger.
-    fn unified_allows_color(&self, i: usize, color: u32, separate: bool) -> bool {
+    pub(super) fn unified_allows_color(&self, i: usize, color: u32, separate: bool) -> bool {
         let h = &self.config.herbivores;
         let hunter = &self.animals.items[i];
         let Some(memory) = self.unified_prey_memory(hunter.id, separate) else {

@@ -20,6 +20,7 @@
 //! carnivores), UC<n> its bite cooldown in Ticks.
 //! Issue #87 stage 0: the last columns (`wall_*`) observe the walls of the world.
 //! Issue #87 stage 1: WR the opposite edges meet instead of being walls (`world.wrap`).
+//! Issue #89: CR<n> dead bodies stay n Ticks as carcasses that hunters eat (needs UN<n>).
 //! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
 //! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
@@ -67,6 +68,11 @@ fn config_for(arm: &str) -> SimulationConfig {
             "NL" => c.animal_toxin.color_learning_enabled = false,
             // Issue #87 stage 1: WR the opposite edges of the world meet (`world.wrap`).
             "WR" => c.world.wrap = true,
+            // Issue #89 stage 1: CR<n> dead bodies stay n Ticks as carcasses (needs UN<n>).
+            t if t.len() > 2 && &t[..2] == "CR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("CR<n> needs UN<n>").carcass_ticks = t[2..].parse().unwrap();
+            }
             // Issue #85: UN<n> one body with prey margin n/100 (needs DE); UC<n> bite cooldown.
             t if t.len() > 2 && &t[..2] == "UN" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();
@@ -369,6 +375,23 @@ fn header() -> String {
     for cause in ["predation", "age", "other"] {
         h.extend(["toxic", "nontoxic"].map(|c| format!("death_{cause}_{c}")));
     }
+    // Issue #89 stage 1: carcasses (count now; the rest cumulative, by the dead animal's
+    // toxic trait where split).
+    h.push("carcass_count".into());
+    for what in ["made", "meals", "refused"] {
+        h.extend(["toxic", "nontoxic"].map(|c| format!("carcass_{what}_{c}")));
+    }
+    h.extend(
+        [
+            "carcass_chosen",
+            "carcass_eaten_n",
+            "carcass_eaten_e",
+            "carcass_dose",
+            "carcass_returned_n",
+            "carcass_returned_e",
+        ]
+        .map(String::from),
+    );
     h.join(",")
 }
 
@@ -528,6 +551,16 @@ fn main() {
             for counts in w.death_causes.by_cause {
                 row.extend(counts.map(|n| n.to_string()));
             }
+            let k = &w.carcasses;
+            row.push(k.items.len().to_string());
+            for counts in [k.made, k.meals, k.refused] {
+                row.extend(counts.map(|n| n.to_string()));
+            }
+            row.push(k.chosen.to_string());
+            row.extend(
+                [k.eaten_n, k.eaten_e, k.dose, k.returned_n, k.returned_e]
+                    .map(|x| format!("{x:.4}")),
+            );
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

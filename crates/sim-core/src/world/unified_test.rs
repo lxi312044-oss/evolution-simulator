@@ -588,3 +588,83 @@ fn a_safe_meal_lowers_the_learned_risk_of_the_prey_color() {
         "relief not applied: {without} -> {with}"
     );
 }
+
+/// Issue #89: carcasses; off by default and not written out.
+#[test]
+fn carcasses_are_off_and_not_serialized_by_default() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("carcass_ticks"));
+    let mut w = fixture(0.3);
+    w.animals.items[1].hp = 0.;
+    w.step(1).unwrap();
+    assert!(w.carcasses.items.is_empty());
+    assert_eq!(w.carcasses.made, [0, 0]);
+}
+
+/// A death leaves a carcass holding the body's N and E; it returns to the soil and heat over
+/// `carcass_ticks` Ticks (World::step checks conservation every Tick).
+#[test]
+fn a_death_leaves_a_carcass_that_returns_to_the_soil() {
+    let mut w = fixture_1b(|c| unified_mut(c).carcass_ticks = 10);
+    // Nobody hunts: both animals graze.
+    let hunter = w.animals.items[0].id;
+    w.diet_set_value(hunter, 0.05);
+    w.animals.items[1].hp = 0.;
+    w.step(1).unwrap();
+    assert_eq!(w.carcasses.items.len(), 1);
+    assert_eq!(
+        w.death_causes.by_cause[2][0] + w.death_causes.by_cause[2][1],
+        1
+    );
+    let account = w.carcasses.items[0].account;
+    let n = w.resources.nutrient_balance(account).unwrap();
+    let e = w.resources.energy_balance(account).unwrap();
+    assert!(n > 0. && e > 0., "the carcass holds the body");
+    w.step(10).unwrap();
+    assert!(
+        w.carcasses.items.is_empty(),
+        "the carcass did not return to the soil"
+    );
+    assert!((w.carcasses.returned_n - n).abs() < 1e-9 * n.max(1.) + 1e-6);
+    assert_eq!(w.resources.nutrient_balance(account).unwrap(), 0.);
+    assert_eq!(w.resources.energy_balance(account).unwrap(), 0.);
+}
+
+/// A hunter eats a carcass: its toxin passes in proportion to the N eaten and the color is
+/// learned in the prey memory, as from live prey.
+#[test]
+fn a_hunter_eats_a_carcass_and_learns_its_toxin() {
+    let mut w = fixture_2(true, |c| {
+        let u = unified_mut(c);
+        u.prey_memory_separate = true;
+        u.carcass_ticks = 100;
+    });
+    let color = super::animal_toxin::visible_color(w.animals.items[1].genes.body_color);
+    w.animals.items[1].toxin_load = 5.;
+    w.animals.items[1].hp = 0.;
+    w.step(1).unwrap();
+    assert_eq!(w.carcasses.items.len(), 1);
+    for _ in 0..60 {
+        w.step(1).unwrap();
+        if w.carcasses.meals[0] + w.carcasses.meals[1] > 0 && w.carcasses.dose > 0. {
+            break;
+        }
+    }
+    assert!(
+        w.carcasses.meals[0] + w.carcasses.meals[1] > 0,
+        "never ate the carcass"
+    );
+    assert!(w.carcasses.dose > 0., "no toxin from the carcass");
+    assert!(w.carcasses.eaten_n > 0. || w.carcasses.eaten_e > 0.);
+    let hunter = &w.animals.items[0];
+    assert!(hunter.lifetime_toxin_dose > 0.);
+    let memory = w
+        .unified
+        .prey_memory
+        .get(&hunter.id)
+        .expect("no prey memory");
+    assert!(
+        !memory.ingest_effect(color).0,
+        "the carcass color was not learned"
+    );
+}

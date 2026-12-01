@@ -169,6 +169,17 @@ fn remove_fraction(stock: &mut f64, fraction: f64) -> f64 {
 }
 
 impl AnimalToxins {
+    /// Issue #89: the toxin an animal made and still holds, per kind (none if it makes none).
+    pub(super) fn herbivore_stock(&self, id: EntityId) -> Option<[f64; TYPES]> {
+        self.herbivores.get(&id).map(|p| p.stock)
+    }
+
+    /// Issue #89: toxin left in a carcass counts as discarded at the death; a hunter that eats
+    /// the carcass takes `dose` of it back into an animal.
+    pub(super) fn take_back_discarded(&mut self, kind: usize, dose: f64) {
+        self.discarded[kind] -= dose;
+    }
+
     pub(super) fn remove_herbivore(&mut self, animal: &Herbivore) {
         self.toxic_trait.remove(&animal.id);
         let production = self.herbivores.remove(&animal.id);
