@@ -925,11 +925,9 @@ impl World {
         }
         let target = selected.map(|j| {
             let p = &self.animals.items[j];
+            let (dx, dy) = self.geometry().delta(pred.x, pred.y, p.x, p.y);
             serde_json::json!({"id":trace_id(p.id),"color":visible_color(p.genes.body_color),
-            "distance_before":{
-                let (dx, dy) = self.geometry().delta(pred.x, pred.y, p.x, p.y);
-                dx.hypot(dy)
-            }})
+                "distance_before":dx.hypot(dy)})
         });
         Some(
             serde_json::json!({"event":"opportunity","tick":self.tick,"id":trace_id(pred.id),
