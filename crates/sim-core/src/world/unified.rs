@@ -248,6 +248,22 @@ impl World {
             .collect()
     }
 
+    /// Web display (Issue #85, observation): living members of each animal species by diet level
+    /// [herbivore < 0.3, omnivore 0.3-0.7, carnivore 0.7+], in the one-body world only.
+    pub fn species_diet_levels(&self) -> BTreeMap<u32, [u32; 3]> {
+        let mut out = BTreeMap::new();
+        if self.unified_settings().is_none() {
+            return out;
+        }
+        for a in &self.animals.items {
+            if let Some(sp) = self.species.species_of(a.id) {
+                let level = diet_level(self.diet_value(a.id, false).unwrap_or(0.));
+                out.entry(sp).or_insert([0u32; 3])[level] += 1;
+            }
+        }
+        out
+    }
+
     /// Web display (Issue #85, observation): diet value of animal `id` in the one-body world.
     pub fn animal_diet_value(&self, id: EntityId) -> Option<f64> {
         self.unified_settings()?;

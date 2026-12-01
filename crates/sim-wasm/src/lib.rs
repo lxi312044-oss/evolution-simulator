@@ -539,6 +539,12 @@ impl Simulation {
         self.world.species_summary_json()
     }
 
+    /// Issue #85 (display): living members of each animal species by diet level
+    /// `{species: [herbivore, omnivore, carnivore]}`, in the one-body world only (else `{}`).
+    pub fn species_diet_levels_json(&self) -> String {
+        serde_json::to_string(&self.world.species_diet_levels()).unwrap_or_else(|_| "{}".into())
+    }
+
     /// Issue #85 (display): the mimicry indicators with this world's predators (carnivores, or
     /// hunters at diet value 0.3 or above in the one-body world), in the shape of `mimicry_json`.
     pub fn predator_mimicry_json(&self) -> String {
