@@ -726,6 +726,9 @@ impl World {
                         }
                         if hp_before > 0. && self.animals.items[j].hp <= 0. {
                             self.carnivore_debug.prey_hp_zero_after_attack += 1;
+                            // G3 (observation): kills by the prey's mimicry group.
+                            let group = self.mimicry_attack_group(j);
+                            self.unified.debug.kills_by_group[group] += 1;
                             if c.satiety_enabled || c.digestion_enabled {
                                 // A full meal occurs on a lethal attack, not on every bite. All resources
                                 // come from the prey accounts; no energy or nutrients are created.

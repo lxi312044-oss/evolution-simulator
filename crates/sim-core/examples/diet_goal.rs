@@ -45,6 +45,8 @@ fn config_for(arm: &str) -> SimulationConfig {
                 c.herbivores.carnivore_offspring_probability = 0.;
             }
             "RK" => c.herbivore_risk = Some(HerbivoreRiskSettings::default()),
+            // G3: carnivores without color learning (as mimicry_goal's NL).
+            "NL" => c.animal_toxin.color_learning_enabled = false,
             // Issue #85: UN<n> one body with prey margin n/100 (needs DE); UC<n> bite cooldown.
             t if t.len() > 2 && &t[..2] == "UN" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();
@@ -281,6 +283,9 @@ fn header() -> String {
     for k in ["choice_first", "choice_skipped"] {
         h.extend(GROUPS.map(|g| format!("mim_{k}_{g}")));
     }
+    // G3 (observation): kills by group, founder lineages, color variance explained by toxicity.
+    h.extend(GROUPS.map(|g| format!("mim_kills_{g}")));
+    h.extend(["founder_lineages", "color_toxicity_r2"].map(String::from));
     h.join(",")
 }
 
@@ -396,6 +401,9 @@ fn main() {
             row.extend([opt(p.mimic_share), opt(p.mean_distance)]);
             row.extend(p.choice_first.map(|n| n.to_string()));
             row.extend(p.choice_skipped.map(|n| n.to_string()));
+            row.extend(w.unified.debug.kills_by_group.map(|n| n.to_string()));
+            row.push(w.founder_lineages().to_string());
+            row.push(opt(w.color_toxicity_r2()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

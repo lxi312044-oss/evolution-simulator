@@ -528,3 +528,9 @@ fn a_prey_learning_gain_strengthens_toxin_harm_in_the_prey_memory() {
     assert!(base > 0., "no harm learned");
     assert!(strong > 100. * base, "gain not applied: {base} -> {strong}");
 }
+
+#[test]
+fn founder_lineages_start_with_one_per_animal() {
+    let w = fixture_2(true, |_| {});
+    assert_eq!(w.founder_lineages(), 2);
+}

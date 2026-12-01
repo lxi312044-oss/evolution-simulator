@@ -1185,6 +1185,7 @@ impl World {
             }
             self.plant_color_learning.remove(&a.id);
             self.unified.prey_memory.remove(&a.id);
+            self.unified.founder.remove(&a.id);
             self.hungry_color_recovery.remove(&a.id);
             self.diet.remove(a.id);
             self.risk.remove(a.id);
