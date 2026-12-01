@@ -20,7 +20,7 @@ mod unified;
 #[cfg(test)]
 mod unified_test;
 pub use diet::DietBook;
-pub use edge::{EdgeBook, EdgeCensus, EDGE_BAND};
+pub use edge::{EdgeBook, EdgeCensus, EdgeSoil, EDGE_BAND};
 pub use energy::EnergyTrace;
 pub use foraging::{ForagingTrace, ForagingWindow};
 pub use herbivore_risk::RiskBook;

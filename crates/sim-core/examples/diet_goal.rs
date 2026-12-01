@@ -342,6 +342,10 @@ fn header() -> String {
         ]
         .map(String::from),
     );
+    // Issue #87 stage 1 (observation): land cells by where their centre lies.
+    for what in ["cells", "soil_n", "detritus_n"] {
+        h.extend(["edge", "interior"].map(|z| format!("wall_{what}_{z}")));
+    }
     h.join(",")
 }
 
@@ -489,6 +493,14 @@ fn main() {
                     w.carnivore_debug.search_wall_turns,
                 ]
                 .map(|n| n.to_string()),
+            );
+            let soil = w.edge_soil();
+            row.extend(soil.cells.map(|n| n.to_string()));
+            row.extend(
+                soil.soil
+                    .into_iter()
+                    .chain(soil.detritus)
+                    .map(|x| format!("{x:.3}")),
             );
             println!("{}", row.join(","));
         }

@@ -38,6 +38,16 @@ pub struct EdgeBook {
     pub carnivore_wall_pushes: u64,
 }
 
+/// Nutrients in the land cells whose centre lies in the edge band and in the other cells.
+#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+pub struct EdgeSoil {
+    /// Number of cells [edge band, interior].
+    pub cells: [u64; 2],
+    /// Soil N and detritus N summed over those cells [edge band, interior].
+    pub soil: [f64; 2],
+    pub detritus: [f64; 2],
+}
+
 /// Individuals in the edge band, in the corner squares and in total at one moment.
 #[derive(Debug, Default, Clone, Copy, serde::Serialize)]
 pub struct EdgeCensus {
@@ -140,6 +150,23 @@ impl World {
         }
         census
     }
+
+    /// Soil and detritus nutrients of the land cells in the edge band and in the interior,
+    /// by the position of each cell's centre (observation only).
+    pub fn edge_soil(&self) -> EdgeSoil {
+        let mut out = EdgeSoil::default();
+        let (cols, rows) = (self.land.columns as usize, self.land.rows as usize);
+        let (w, h) = (self.config.world.width, self.config.world.height);
+        for (i, cell) in self.land.cells.iter().enumerate() {
+            let x = ((i % cols) as f32 + 0.5) * w / cols as f32;
+            let y = ((i / cols) as f32 + 0.5) * h / rows as f32;
+            let k = if self.edge_zone(x, y).0 { 0 } else { 1 };
+            out.cells[k] += 1;
+            out.soil[k] += self.resources.nutrient_balance(cell.soil).unwrap_or(0.);
+            out.detritus[k] += self.resources.nutrient_balance(cell.detritus).unwrap_or(0.);
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -177,6 +204,10 @@ mod tests {
             (w.animals.items.len() + w.carnivores.len()) as u64
         );
         assert!(census.plants[1] <= census.plants[0] && census.plants[0] <= census.plants[2]);
+        // 40 x 40 cells of 50: the outer two rings of cells have their centre in the band.
+        let soil = w.edge_soil();
+        assert_eq!(soil.cells, [1600 - 36 * 36, 36 * 36]);
+        assert!(soil.soil[0] > 0. && soil.soil[1] > 0.);
     }
 
     /// Every birth and every new plant is counted once, by place.
