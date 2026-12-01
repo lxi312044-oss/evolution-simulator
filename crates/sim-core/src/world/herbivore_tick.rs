@@ -6,6 +6,8 @@ use crate::animals::{Herbivore, HerbivoreGenes};
 impl World {
     pub(super) fn update_herbivores(&mut self) -> Result<(), String> {
         let h = self.config.herbivores.clone();
+        // Issue #87 stage 1: walls, or edges that meet (`world.wrap`).
+        let g = self.geometry();
         // Issue #85 (opt-in): one body for all animals; snapshot values and positions.
         let unified = self.unified_settings();
         if unified.is_some() {
@@ -280,8 +282,7 @@ impl World {
                 self.carnivores
                     .iter()
                     .filter_map(|p| {
-                        let dx = x - p.x;
-                        let dy = y - p.y;
+                        let (dx, dy) = g.delta(p.x, p.y, x, y);
                         let d2 = dx * dx + dy * dy;
                         if d2 < h.predator_detection_radius * h.predator_detection_radius {
                             Some((d2, dx, dy))
@@ -347,14 +348,19 @@ impl World {
                         - self.resources.energy_balance(reserve).unwrap_or(0.) / capacity)
                         .clamp(0., 1.);
                     let flee_radius = h.predator_detection_radius * r.flee_until_factor as f32;
-                    let distance = ((x - point.0).powi(2) + (y - point.1).powi(2)).sqrt();
+                    let distance = g.dist2(point.0, point.1, x, y).sqrt();
                     if distance < flee_radius {
                         risk_threat = Some((distance, flee_radius));
                         accepts_here = super::herbivore_risk::accepts(
                             r,
                             hunger,
                             fear,
-                            super::herbivore_risk::danger_at(x, y, point, flee_radius),
+                            super::herbivore_risk::danger_at(
+                                x,
+                                y,
+                                g.image_near(x, y, point.0, point.1),
+                                flee_radius,
+                            ),
                         );
                     }
                     // A plant near the danger is a target only when its danger is accepted;
@@ -366,7 +372,12 @@ impl World {
                             r,
                             hunger,
                             fear,
-                            super::herbivore_risk::danger_at(p.x, p.y, point, plant_radius),
+                            super::herbivore_risk::danger_at(
+                                p.x,
+                                p.y,
+                                g.image_near(p.x, p.y, point.0, point.1),
+                                plant_radius,
+                            ),
                         )
                     };
                     if target.is_some_and(|t| !accepted(t)) {
@@ -471,7 +482,7 @@ impl World {
                 // seen now, or the remembered place).
                 let (d2, dx, dy) = match (risk.is_some(), danger_point) {
                     (true, Some((px, py))) => {
-                        let (dx, dy) = (x - px, y - py);
+                        let (dx, dy) = g.delta(px, py, x, y);
                         (dx * dx + dy * dy, dx, dy)
                     }
                     _ => threat.unwrap(),
@@ -500,23 +511,26 @@ impl World {
                 // Reflect from world edges, without getting stuck against a wall.
                 let mut vx = a.exploration_heading.cos();
                 let mut vy = a.exploration_heading.sin();
-                let turned = ((x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.))
-                    || ((y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.));
-                if (x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.) {
-                    vx = -vx;
-                }
-                if (y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.) {
-                    vy = -vy;
-                }
-                // Issue #87 stage 0 (observation): headings turned back at a wall.
-                if turned {
-                    self.edge.animal_wall_turns += 1;
+                // Issue #87 stage 1: no walls to turn at when the edges meet.
+                if !g.wrap {
+                    let turned = ((x <= 0. && vx < 0.)
+                        || (x >= self.config.world.width && vx > 0.))
+                        || ((y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.));
+                    if (x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.) {
+                        vx = -vx;
+                    }
+                    if (y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.) {
+                        vy = -vy;
+                    }
+                    // Issue #87 stage 0 (observation): headings turned back at a wall.
+                    if turned {
+                        self.edge.animal_wall_turns += 1;
+                    }
                 }
                 a.exploration_heading = vy.atan2(vx);
                 (x + vx * speed, y + vy * speed, None)
             };
-            let dx = tx - x;
-            let dy = ty - y;
+            let (dx, dy) = g.delta(x, y, tx, ty);
             let dist = (dx * dx + dy * dy).sqrt();
             let energy = self.resources.energy_balance(reserve).unwrap_or(0.).max(0.);
             let movement_cost = h.movement_energy_per_unit * (hp_max as f64 / 60.).powf(0.75);
@@ -539,17 +553,17 @@ impl World {
                 (desired_distance - step) as f64 * movement_cost;
             if step > 0. && dist > 0. {
                 let (ux, uy) = (x + dx / dist * step, y + dy / dist * step);
-                let nx = ux.clamp(0., self.config.world.width);
-                let ny = uy.clamp(0., self.config.world.height);
+                let (nx, ny) = g.place(ux, uy);
                 // Issue #87 stage 0 (observation): moves shortened by a wall.
-                let pushed = nx != ux || ny != uy;
+                let pushed = !g.wrap && (nx != ux || ny != uy);
                 self.edge.animal_moves += 1;
                 self.edge.animal_wall_pushes += u64::from(pushed);
                 if action == Action::Flee {
                     self.edge.flee_moves += 1;
                     self.edge.flee_wall_pushes += u64::from(pushed);
                 }
-                let traveled = (((nx - x) as f64).powi(2) + ((ny - y) as f64).powi(2)).sqrt();
+                let (mx, my) = g.delta(x, y, nx, ny);
+                let traveled = ((mx as f64).powi(2) + (my as f64).powi(2)).sqrt();
                 let charge = (traveled * movement_cost).min(energy);
                 if charge > 0. {
                     self.ledger.dissipate_heat(&mut self.resources,reserve,charge).map_err(|e|
@@ -641,9 +655,9 @@ impl World {
                     .then(|| self.plant_color_learning.get(&self.animals.items[i].id))
                     .flatten();
                 for p in &self.plants.items {
-                    let in_vision = (p.x - x).powi(2) + (p.y - y).powi(2) <= vision * vision;
+                    let in_vision = g.dist2(x, y, p.x, p.y) <= vision * vision;
                     if mixed_observation
-                        && (p.x - ax).powi(2) + (p.y - ay).powi(2) <= range * range
+                        && g.dist2(ax, ay, p.x, p.y) <= range * range
                         && self.resources.nutrient_balance(p.body).unwrap_or(0.) > 0.
                     {
                         in_range_by_toxicity[usize::from(p.produces_toxin)] += 1;
@@ -659,7 +673,7 @@ impl World {
                                 color_visible[color] += 1;
                                 if can_ingest
                                     && may_feed
-                                    && (p.x - x).powi(2) + (p.y - y).powi(2) <= range * range
+                                    && g.dist2(x, y, p.x, p.y) <= range * range
                                 {
                                     color_in_range[color] += 1;
                                 }
@@ -732,7 +746,7 @@ impl World {
             };
             if let Some(pi) = target {
                 let (px, py) = (self.plants.items[pi].x, self.plants.items[pi].y);
-                let d2 = (ax - px).powi(2) + (ay - py).powi(2);
+                let d2 = g.dist2(px, py, ax, ay);
                 if d2 > range * range && may_feed {
                     self.diagnostics.phase20_feeding_target_out_of_range_ticks += 1;
                 }
@@ -1281,6 +1295,7 @@ impl World {
 
     fn reproduce_herbivores(&mut self) -> Result<(), String> {
         let h = self.config.herbivores.clone();
+        let g = self.geometry();
         if !h.reproduction_enabled {
             return Ok(());
         }
@@ -1411,8 +1426,7 @@ impl World {
             // Local food is counted by actual plant accounts, not global plant count.
             let r2 = h.reproduction_food_radius * h.reproduction_food_radius;
             for plant in &self.plants.items {
-                let dx = plant.x - a.x;
-                let dy = plant.y - a.y;
+                let (dx, dy) = g.delta(a.x, a.y, plant.x, plant.y);
                 if dx * dx + dy * dy <= r2 {
                     self.diagnostics.phase24_repro_local_plant_count_total += 1;
                     self.diagnostics.phase24_repro_local_plant_n_total +=
@@ -1617,8 +1631,7 @@ impl World {
                 typed_resistance,
             };
             let angle = self.rng.unit() * std::f32::consts::TAU;
-            let x = (px + angle.cos() * 6.).clamp(0., self.config.world.width);
-            let y = (py + angle.sin() * 6.).clamp(0., self.config.world.height);
+            let (x, y) = g.place(px + angle.cos() * 6., py + angle.sin() * 6.);
             let child_body = self
                 .resources
                 .open(0., 0.)

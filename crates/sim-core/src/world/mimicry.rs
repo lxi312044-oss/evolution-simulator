@@ -115,7 +115,7 @@ impl World {
         let near = self
             .carnivores
             .iter()
-            .any(|c| (c.x - a.x).powi(2) + (c.y - a.y).powi(2) < vision * vision);
+            .any(|c| self.geometry().dist2(a.x, a.y, c.x, c.y) < vision * vision);
         usize::from(juvenile) | (usize::from(low) << 1) | (usize::from(near) << 2)
     }
 
@@ -170,7 +170,7 @@ impl World {
         let mut nearest: Option<(f32, usize, u8)> = None;
         let mut seen = [false; 3];
         for (j, h) in self.animals.items.iter().enumerate() {
-            let d = (h.x - x).powi(2) + (h.y - y).powi(2);
+            let d = self.geometry().dist2(x, y, h.x, h.y);
             if d >= vision2 {
                 continue;
             }

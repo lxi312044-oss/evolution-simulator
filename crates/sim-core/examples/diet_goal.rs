@@ -19,6 +19,7 @@
 //! Issue #85: UN<n> one body (diet_gene.unified, prey margin n/100; sets no initial
 //! carnivores), UC<n> its bite cooldown in Ticks.
 //! Issue #87 stage 0: the last columns (`wall_*`) observe the walls of the world.
+//! Issue #87 stage 1: WR the opposite edges meet instead of being walls (`world.wrap`).
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
@@ -48,6 +49,8 @@ fn config_for(arm: &str) -> SimulationConfig {
             "RK" => c.herbivore_risk = Some(HerbivoreRiskSettings::default()),
             // G3: carnivores without color learning (as mimicry_goal's NL).
             "NL" => c.animal_toxin.color_learning_enabled = false,
+            // Issue #87 stage 1: WR the opposite edges of the world meet (`world.wrap`).
+            "WR" => c.world.wrap = true,
             // Issue #85: UN<n> one body with prey margin n/100 (needs DE); UC<n> bite cooldown.
             t if t.len() > 2 && &t[..2] == "UN" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let n: u32 = t[2..].parse().unwrap();

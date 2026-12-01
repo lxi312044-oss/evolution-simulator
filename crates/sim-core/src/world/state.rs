@@ -102,6 +102,15 @@ impl SpontaneousGermination {
     }
 }
 impl World {
+    /// Issue #87 stage 1: the shape of the world (walls, or edges that meet with `wrap`).
+    pub fn geometry(&self) -> crate::spatial::Geometry {
+        crate::spatial::Geometry {
+            width: self.config.world.width,
+            height: self.config.world.height,
+            wrap: self.config.world.wrap,
+        }
+    }
+
     pub fn new(config: SimulationConfig) -> Result<Self, String> {
         config.validate()?;
         let mut resources = ResourceBank::new();
@@ -234,6 +243,7 @@ impl World {
             }
         }
         world.plant_grid = PlantGrid::new(world.config.world.width, world.config.world.height, 50.);
+        world.plant_grid.wrap = world.config.world.wrap;
         world.plant_grid.rebuild(&world.plants);
         for _ in 0..world.config.initial_population.herbivores {
             let x = world.rng.unit() * world.config.world.width;
@@ -646,7 +656,7 @@ impl World {
             .animals
             .items
             .iter()
-            .map(|h| ((h.x - a.x).powi(2) + (h.y - a.y).powi(2)).sqrt())
+            .map(|h| self.geometry().dist2(a.x, a.y, h.x, h.y).sqrt())
             .collect();
         let p = &a.p42;
         super::CarnivoreLifeEvent {

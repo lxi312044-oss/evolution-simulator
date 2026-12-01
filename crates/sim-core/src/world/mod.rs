@@ -19,6 +19,8 @@ mod species;
 mod unified;
 #[cfg(test)]
 mod unified_test;
+#[cfg(test)]
+mod wrap_test;
 pub use diet::DietBook;
 pub use edge::{EdgeBook, EdgeCensus, EdgeSoil, EDGE_BAND};
 pub use energy::EnergyTrace;

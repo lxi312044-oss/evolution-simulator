@@ -117,6 +117,11 @@ pub struct UnifiedBook {
     cells: Vec<Vec<usize>>,
     columns: usize,
     rows: usize,
+    /// Issue #87 stage 1: with `world.wrap` the cells divide the world evenly (`cell_w` by
+    /// `cell_h`, at most `CELL`) and the search goes across the seams.
+    wrap: bool,
+    cell_w: f32,
+    cell_h: f32,
     /// The prey each hunter is chasing.
     chasing: BTreeMap<EntityId, EntityId>,
     /// Ticks until each hunter may bite again.
@@ -147,6 +152,12 @@ impl World {
         let (w, h) = (self.config.world.width, self.config.world.height);
         let columns = ((w / CELL).ceil() as usize).max(1);
         let rows = ((h / CELL).ceil() as usize).max(1);
+        let wrap = self.config.world.wrap;
+        let (cell_w, cell_h) = if wrap {
+            (w / columns as f32, h / rows as f32)
+        } else {
+            (CELL, CELL)
+        };
         let mut cells = vec![Vec::new(); columns * rows];
         let mut values = Vec::with_capacity(self.animals.items.len());
         let mut species = Vec::with_capacity(self.animals.items.len());
@@ -168,7 +179,7 @@ impl World {
             if kin {
                 parents.push(self.unified.parent.get(&a.id).copied());
             }
-            cells[cell_of(a.x, a.y, columns, rows)].push(i);
+            cells[cell_of(a.x, a.y, columns, rows, cell_w, cell_h)].push(i);
         }
         for left in self.unified.cooldown.values_mut() {
             *left = left.saturating_sub(1);
@@ -181,6 +192,9 @@ impl World {
         book.cells = cells;
         book.columns = columns;
         book.rows = rows;
+        book.wrap = wrap;
+        book.cell_w = cell_w;
+        book.cell_h = cell_h;
     }
 
     /// Test helper: record a parent directly.
@@ -331,16 +345,34 @@ impl World {
     /// Indices of animals in the 3 x 3 cells around (x, y).
     fn unified_near(&self, x: f32, y: f32) -> impl Iterator<Item = usize> + '_ {
         let b = &self.unified;
-        let (cx, cy) = (
-            ((x / CELL) as isize).clamp(0, b.columns as isize - 1),
-            ((y / CELL) as isize).clamp(0, b.rows as isize - 1),
-        );
-        (cy - 1..=cy + 1)
-            .flat_map(move |r| (cx - 1..=cx + 1).map(move |c| (c, r)))
-            .filter(move |&(c, r)| {
-                c >= 0 && r >= 0 && c < b.columns as isize && r < b.rows as isize
-            })
-            .flat_map(move |(c, r)| b.cells[r as usize * b.columns + c as usize].iter().copied())
+        // The cells to search, in the order rows then columns. Without wrap: the 3 x 3 cells
+        // of CELL around (x, y) inside the grid. With wrap (Issue #87): the cells within CELL
+        // of (x, y) across the seams; at most 4 x 4 since the cells are at least 80 wide.
+        let mut ids = [0usize; 25];
+        let mut n = 0;
+        if b.wrap {
+            let cols = crate::spatial::axis_cells(x - CELL, x + CELL, b.cell_w, b.columns, true);
+            for r in crate::spatial::axis_cells(y - CELL, y + CELL, b.cell_h, b.rows, true) {
+                for c in cols.clone() {
+                    ids[n] = r * b.columns + c;
+                    n += 1;
+                }
+            }
+        } else {
+            let (cx, cy) = (
+                ((x / CELL) as isize).clamp(0, b.columns as isize - 1),
+                ((y / CELL) as isize).clamp(0, b.rows as isize - 1),
+            );
+            for r in cy - 1..=cy + 1 {
+                for c in cx - 1..=cx + 1 {
+                    if c >= 0 && r >= 0 && c < b.columns as isize && r < b.rows as isize {
+                        ids[n] = r as usize * b.columns + c as usize;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        (0..n).flat_map(move |k| b.cells[ids[k]].iter().copied())
     }
 
     /// Nearest living animal at least `prey_margin` higher than animal `i` within `radius`,
@@ -369,7 +401,7 @@ impl World {
                 if p.hp <= 0. {
                     return None;
                 }
-                let (dx, dy) = (x - p.x, y - p.y);
+                let (dx, dy) = self.geometry().delta(p.x, p.y, x, y);
                 let d2 = dx * dx + dy * dy;
                 (d2 < radius * radius).then_some((d2, dx, dy))
             })
@@ -403,7 +435,7 @@ impl World {
                 } else {
                     w.unified.values[j] <= own - margin
                 }
-                && (p.x - x).powi(2) + (p.y - y).powi(2) <= vision * vision
+                && w.geometry().dist2(x, y, p.x, p.y) <= vision * vision
         };
         if let Some(&prey) = self.unified.chasing.get(&id) {
             let found = self
@@ -418,7 +450,7 @@ impl World {
         let by_distance = |a: &usize, b: &usize| {
             let d = |j: usize| {
                 let p = &self.animals.items[j];
-                (p.x - x).powi(2) + (p.y - y).powi(2)
+                self.geometry().dist2(x, y, p.x, p.y)
             };
             d(*a).total_cmp(&d(*b)).then(a.cmp(b))
         };
@@ -497,7 +529,7 @@ impl World {
             let p = &self.animals.items[nearest];
             let damage = bite_damage(u, own, false);
             let bites = (f64::from(p.hp) / damage).ceil().max(1.);
-            let distance = ((p.x - x).powi(2) + (p.y - y).powi(2)).sqrt();
+            let distance = self.geometry().dist2(x, y, p.x, p.y).sqrt();
             let approach = f64::from((distance - c.attack_range).max(0.) / speed.max(0.01));
             let meal = (bites * c.bite_energy + c.kill_bonus_energy)
                 .min(self.resources.energy_balance(p.reserve).unwrap_or(0.));
@@ -751,7 +783,7 @@ impl World {
         let h = &self.config.herbivores;
         let (hunter, prey) = (&self.animals.items[i], &self.animals.items[j]);
         if prey.hp <= 0.
-            || (hunter.x - prey.x).powi(2) + (hunter.y - prey.y).powi(2)
+            || self.geometry().dist2(prey.x, prey.y, hunter.x, hunter.y)
                 > c.attack_range * c.attack_range
             || self.unified.cooldown.get(&hunter.id).copied().unwrap_or(0) > 0
         {
@@ -929,8 +961,8 @@ fn bite_damage(u: &UnifiedBodySettings, value: f64, defended: bool) -> f64 {
     }
 }
 
-fn cell_of(x: f32, y: f32, columns: usize, rows: usize) -> usize {
-    let c = ((x / CELL) as usize).min(columns - 1);
-    let r = ((y / CELL) as usize).min(rows - 1);
+fn cell_of(x: f32, y: f32, columns: usize, rows: usize, cell_w: f32, cell_h: f32) -> usize {
+    let c = ((x / cell_w) as usize).min(columns - 1);
+    let r = ((y / cell_h) as usize).min(rows - 1);
     r * columns + c
 }

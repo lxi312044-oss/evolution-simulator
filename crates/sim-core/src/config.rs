@@ -327,6 +327,11 @@ pub struct WorldConfig {
     pub land_rows: u32,
     /// Shared cap across registered plants, herbivores, and carnivores.
     pub max_living_entities: u32,
+    /// Issue #87 stage 1 (opt-in): opposite edges meet (left with right, top with bottom)
+    /// instead of being walls. Not written out when false, so existing configs keep their
+    /// hashes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -705,6 +710,7 @@ impl Default for WorldConfig {
             land_columns: 20,
             land_rows: 20,
             max_living_entities: 5000,
+            wrap: false,
         }
     }
 }
@@ -781,6 +787,31 @@ impl SimulationConfig {
         let w = &self.world;
         if !w.width.is_finite() || w.width <= 0. || !w.height.is_finite() || w.height <= 0. {
             return Err("world dimensions must be finite positive".into());
+        }
+        if w.wrap {
+            // Issue #87: the shortest way between two points must be unique within every
+            // radius the simulation looks across (the diagnostic twice the carnivore vision
+            // and the one-body grid cell of 120 included).
+            let (c, h) = (&self.carnivores, &self.herbivores);
+            let mut reach = [
+                c.vision * 2.,
+                h.vision_max,
+                h.predator_detection_radius,
+                h.reproduction_food_radius,
+                self.plants.seed_dispersal_radius,
+                120.,
+            ]
+            .into_iter()
+            .fold(0f32, f32::max);
+            if let Some(r) = &self.herbivore_risk {
+                reach = reach.max(h.predator_detection_radius * r.flee_until_factor as f32);
+            }
+            if w.width < 2. * reach || w.height < 2. * reach {
+                return Err(format!(
+                    "world.wrap では幅と高さを {} 以上にしてください（見える範囲などの2倍）",
+                    2. * reach
+                ));
+            }
         }
         if w.land_columns == 0
             || w.land_rows == 0

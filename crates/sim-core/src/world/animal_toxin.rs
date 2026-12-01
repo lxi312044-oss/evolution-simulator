@@ -853,7 +853,7 @@ impl World {
         let mut closest = None;
         let mut closest_d2 = pred.vision * pred.vision;
         for prey in &self.animals.items {
-            let d2 = (prey.x - pred.x).powi(2) + (prey.y - pred.y).powi(2);
+            let d2 = self.geometry().dist2(pred.x, pred.y, prey.x, prey.y);
             if prey.hp <= 0.
                 || d2 >= pred.vision * pred.vision
                 || self.resources.nutrient_balance(prey.body).unwrap_or(0.) <= 0.
@@ -926,7 +926,10 @@ impl World {
         let target = selected.map(|j| {
             let p = &self.animals.items[j];
             serde_json::json!({"id":trace_id(p.id),"color":visible_color(p.genes.body_color),
-                "distance_before":(p.x-pred.x).hypot(p.y-pred.y)})
+            "distance_before":{
+                let (dx, dy) = self.geometry().delta(pred.x, pred.y, p.x, p.y);
+                dx.hypot(dy)
+            }})
         });
         Some(
             serde_json::json!({"event":"opportunity","tick":self.tick,"id":trace_id(pred.id),

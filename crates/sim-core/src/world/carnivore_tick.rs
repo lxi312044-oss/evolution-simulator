@@ -10,6 +10,8 @@ fn ambush_bin(gene: f32) -> usize {
 impl World {
     pub fn update_carnivores(&mut self) -> Result<(), String> {
         let c = self.config.carnivores.clone();
+        // Issue #87 stage 1: walls, or edges that meet (`world.wrap`).
+        let g = self.geometry();
         let required_birth_energy =
             c.offspring_energy + c.reproduction_work_energy + c.reproduction_parent_reserve_energy;
         // Fixed-duration demographic observation; one sample for all predators in this tick.
@@ -214,7 +216,7 @@ impl World {
                 if avoided == Some(h.id) {
                     continue;
                 }
-                let d = (h.x - x).powi(2) + (h.y - y).powi(2);
+                let d = g.dist2(x, y, h.x, h.y);
                 if d < dist {
                     if !self.carnivore_allows_color(predator_id, h.genes.body_color, reserve_e) {
                         color_skips += 1;
@@ -235,7 +237,7 @@ impl World {
             // Phase 39: count prey within twice the vision radius even when no target is acquired.
             // These are diagnostic samples, not alternate target selection.
             let nearby_prey = self.animals.items.iter().any(|h| {
-                let d = (h.x - x).powi(2) + (h.y - y).powi(2);
+                let d = g.dist2(x, y, h.x, h.y);
                 d < (vision * 2.).powi(2)
             });
             if nearest.is_none() && nearby_prey && !satiated {
@@ -317,12 +319,18 @@ impl World {
                 || c.movement_strategy == 4;
             let angle = if !strategic_search {
                 if let Some(j) = nearest {
-                    (self.animals.items[j].y - y).atan2(self.animals.items[j].x - x)
+                    let p = &self.animals.items[j];
+                    let (dx, dy) = g.delta(x, y, p.x, p.y);
+                    dy.atan2(dx)
                 } else {
                     self.rng.unit() * std::f32::consts::TAU
                 }
             } else if let Some(j) = nearest {
-                let heading = (self.animals.items[j].y - y).atan2(self.animals.items[j].x - x);
+                let (dx, dy) = {
+                    let p = &self.animals.items[j];
+                    g.delta(x, y, p.x, p.y)
+                };
+                let heading = dy.atan2(dx);
                 self.carnivores[i].last_prey_heading = heading;
                 self.carnivores[i].last_prey_ticks_left = c.lost_prey_memory_ticks;
                 self.carnivores[i].search_heading = heading;
@@ -422,11 +430,11 @@ impl World {
             }
             // Issue #87 stage 0 (observation): (ux, uy) is the move before the wall.
             let (mut ux, mut uy) = (x + angle.cos() * distance, y + angle.sin() * distance);
-            let mut nx = ux.clamp(0., self.config.world.width);
-            let mut ny = uy.clamp(0., self.config.world.height);
+            let (mut nx, mut ny) = g.place(ux, uy);
             // Reflect the exploration direction at the world boundary rather than
             // repeatedly pushing into the wall. Recompute this tick's displacement.
-            if strategic_search && !satiated && nearest.is_none() && distance > 0. {
+            // Issue #87 stage 1: there is no wall when the edges meet.
+            if !g.wrap && strategic_search && !satiated && nearest.is_none() && distance > 0. {
                 let wall_x = (angle.cos() > 0.
                     && x + angle.cos() * distance >= self.config.world.width)
                     || (angle.cos() < 0. && x + angle.cos() * distance <= 0.);
@@ -455,13 +463,13 @@ impl World {
             }
             if distance > 0. {
                 self.edge.carnivore_moves += 1;
-                self.edge.carnivore_wall_pushes += u64::from(nx != ux || ny != uy);
+                self.edge.carnivore_wall_pushes += u64::from(!g.wrap && (nx != ux || ny != uy));
             }
             // Phase 41: compare distance to the same selected prey before/after this predator move.
             // Prey may move later in its own tick; this measures predator-side approach only.
             if let Some(j) = nearest {
                 let h = &self.animals.items[j];
-                let after = ((h.x - nx).powi(2) + (h.y - ny).powi(2)).sqrt();
+                let after = g.dist2(nx, ny, h.x, h.y).sqrt();
                 let before = dist.sqrt();
                 if after + 1e-5 < before {
                     self.carnivore_debug.p41_approach_samples += 1;
@@ -475,12 +483,15 @@ impl World {
                     self.carnivores[i].p42.attack_range_ticks += 1;
                 }
             }
-            let moved = ((nx - x).powi(2) + (ny - y).powi(2)).sqrt();
+            let moved = g.dist2(x, y, nx, ny).sqrt();
             self.carnivore_debug.predator_movement_distance += moved as f64;
             if nearest.is_some()
-                && (self.animals.items[nearest.unwrap()].x - nx).powi(2)
-                    + (self.animals.items[nearest.unwrap()].y - ny).powi(2)
-                    > c.attack_range * c.attack_range
+                && g.dist2(
+                    nx,
+                    ny,
+                    self.animals.items[nearest.unwrap()].x,
+                    self.animals.items[nearest.unwrap()].y,
+                ) > c.attack_range * c.attack_range
             {
                 self.carnivore_debug.prey_visible_but_out_of_attack_range += 1;
             }
@@ -541,7 +552,7 @@ impl World {
                         moved,
                     );
                 let h = &self.animals.items[j];
-                if (h.x - nx).powi(2) + (h.y - ny).powi(2) <= c.attack_range * c.attack_range {
+                if g.dist2(nx, ny, h.x, h.y) <= c.attack_range * c.attack_range {
                     self.carnivore_debug.prey_in_attack_range += 1;
                     if !self.carnivore_allows_color(
                         predator_id,
@@ -830,7 +841,8 @@ impl World {
                 row["moved"] = serde_json::json!(moved);
                 row["distance_after"] = serde_json::json!(nearest.map(|j| {
                     let p = &self.animals.items[j];
-                    (p.x - nx).hypot(p.y - ny)
+                    let (dx, dy) = g.delta(nx, ny, p.x, p.y);
+                    dx.hypot(dy)
                 }));
                 self.record_carnivore_opportunity(row);
             }
@@ -1082,8 +1094,9 @@ impl World {
                         super::diet::HerbivoreFromCarnivore {
                             id,
                             value: child_diet.unwrap_or(0.),
-                            x: (px + 5.).min(self.config.world.width),
-                            y: py,
+                            // Issue #87 stage 1: the same as `min(width)` without wrap.
+                            x: g.place(px + 5., py).0,
+                            y: g.place(px + 5., py).1,
                             color: child_color,
                             carnivore: super::diet::DormantCarnivore {
                                 speed: child_speed,
@@ -1101,8 +1114,8 @@ impl World {
                     }
                     self.carnivores.push(Carnivore {
                         id,
-                        x: (px + 5.).min(self.config.world.width),
-                        y: py,
+                        x: g.place(px + 5., py).0,
+                        y: g.place(px + 5., py).1,
                         age: 0,
                         max_age: c.max_age_ticks,
                         cooldown: c.reproduction_cooldown_ticks,
@@ -1162,7 +1175,7 @@ impl World {
                     .animals
                     .items
                     .iter()
-                    .map(|h| ((h.x - dying.x).powi(2) + (h.y - dying.y).powi(2)).sqrt())
+                    .map(|h| g.dist2(dying.x, dying.y, h.x, h.y).sqrt())
                     .reduce(f32::min);
                 if let Some(distance) = nearest_death_prey {
                     if distance <= dying.vision {
@@ -1212,9 +1225,8 @@ impl World {
                     .items
                     .iter()
                     .map(|h| {
-                        ((h.x - self.carnivores[i].x).powi(2)
-                            + (h.y - self.carnivores[i].y).powi(2))
-                        .sqrt()
+                        let me = &self.carnivores[i];
+                        g.dist2(me.x, me.y, h.x, h.y).sqrt()
                     })
                     .reduce(f32::min)
                 {
