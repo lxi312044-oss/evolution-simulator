@@ -1,3 +1,5 @@
-{"name":"std1201-check","check":true,
- "builds":[{"id":"w","sha":"821aef796ffe0c3709480edb1853bd09dab991d3","example":"diet_goal"}],
- "runs":[{"build":"w","arms":["STD1201","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_PR20_CP20_CS20_WR"],"seeds":[90001],"ticks":20000,"extra":["500"]}]}
+{"name":"carcass-s2","check":true,
+ "builds":[{"id":"s0","sha":"1faf85eea830f32e1fcd813a0d8eb0296727b091","example":"diet_goal"},
+           {"id":"s1","sha":"f1236677de90e6b90a37ab90a53593ebc7d9d8d1","example":"diet_goal"}],
+ "runs":[{"build":"s0","arms":["STD1201"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]},
+         {"build":"s1","arms":["STD1201","STD1201_CR300","STD1201_CR1500"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
