@@ -96,6 +96,11 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("PG<n> needs UN<n>").prey_learning_gain = t[2..].parse().unwrap();
             }
+            // I2: probability that a child's toxic trait differs from its parent's, n/1000.
+            t if t.len() > 2 && &t[..2] == "TF" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let n: u32 = t[2..].parse().unwrap();
+                c.animal_toxin.herbivore_toxic_mutation_probability = f64::from(n) / 1000.;
+            }
             // I1: body-color mutation probability (CP<n>) and scale (CS<n>) per channel, n/100.
             t if t.len() > 2
                 && matches!(&t[..2], "CP" | "CS")
