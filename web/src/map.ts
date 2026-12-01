@@ -19,6 +19,8 @@ export class EcosystemMap {
   private followPaused = false;
   private context: CanvasRenderingContext2D;
   private world?: { width: number; height: number };
+  /** Issue #87: the opposite edges of the world meet; the map scrolls around them. */
+  private wrap = false;
 
   constructor(private canvas: HTMLCanvasElement, private list: HTMLSelectElement,
     private detail: HTMLElement, private redraw: () => void) {
@@ -75,6 +77,15 @@ export class EcosystemMap {
   }
 
   private clamp() {
+    if (this.wrap) {
+      // Around the seams: keep each offset within one world width of the canvas origin.
+      this.offset = this.offset.map((v, i) => {
+        const span = this.zoom * (i ? this.canvas.height : this.canvas.width);
+        const m = ((v % span) + span) % span;
+        return m === 0 ? 0 : m - span;
+      });
+      return;
+    }
     this.offset = this.offset.map((v, i) =>
       Math.max((1 - this.zoom) * (i ? this.canvas.height : this.canvas.width), Math.min(0, v)));
   }
@@ -128,7 +139,9 @@ export class EcosystemMap {
 
   private pick(x: number, y: number) {
     const matches = this.hits.map(hit => ({ ...hit, distance: Math.hypot(hit.x - x, hit.y - y) }))
-      .filter(hit => hit.distance <= hit.radius).sort((a, b) => a.distance - b.distance);
+      .filter(hit => hit.distance <= hit.radius).sort((a, b) => a.distance - b.distance)
+      // Issue #87: an individual near a seam is drawn twice; list it once.
+      .filter((hit, k, all) => all.findIndex(o => o.id[0] === hit.id[0] && o.id[1] === hit.id[1]) === k);
     this.list.replaceChildren(...matches.map(hit =>
       new Option(species[hit.kind] + " " + hit.id.join(":"), hit.id.join(":"))));
     this.list.hidden = matches.length < 2;
@@ -140,10 +153,14 @@ export class EcosystemMap {
   }
 
   draw(groups: Record<Kind, Sprite[]>, ids: Uint32Array,
-    world: {width: number; height: number; land_columns: number; land_rows: number},
+    world: {width: number; height: number; land_columns: number; land_rows: number; wrap?: boolean},
     inspect: (index: number, generation: number) => string, shapes: number[][] = []) {
     const ctx = this.context;
     this.world = world;
+    if (this.wrap !== Boolean(world.wrap)) {
+      this.wrap = Boolean(world.wrap);
+      this.clamp();
+    }
     const { width, height } = this.canvas;
     // Look the selected individual up once per frame; the camera follows it when zoomed in.
     const data = this.selection && !this.removed ? JSON.parse(inspect(...this.selection)) : undefined;
@@ -157,15 +174,24 @@ export class EcosystemMap {
     ctx.fillRect(0, 0, width, height);
     ctx.strokeStyle = "#213a32";
     ctx.beginPath();
-    for (let i = 0; i <= world.land_columns; i++) {
-      const x = ox + i * width * this.zoom / world.land_columns;
+    const cellW = width * this.zoom / world.land_columns, cellH = height * this.zoom / world.land_rows;
+    // With wrap the grid repeats past the seams; otherwise only the world's own lines.
+    const [c0, c1] = this.wrap ? [Math.floor(-ox / cellW), Math.ceil((width - ox) / cellW)] : [0, world.land_columns];
+    const [r0, r1] = this.wrap ? [Math.floor(-oy / cellH), Math.ceil((height - oy) / cellH)] : [0, world.land_rows];
+    for (let i = c0; i <= c1; i++) {
+      const x = ox + i * cellW;
       if (x >= 0 && x <= width) { ctx.moveTo(x, 0); ctx.lineTo(x, height); }
     }
-    for (let i = 0; i <= world.land_rows; i++) {
-      const y = oy + i * height * this.zoom / world.land_rows;
+    for (let i = r0; i <= r1; i++) {
+      const y = oy + i * cellH;
       if (y >= 0 && y <= height) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
     }
     ctx.stroke();
+    // Copies of the world to draw: itself, and with wrap the neighbours across each seam.
+    const spanX = width * this.zoom, spanY = height * this.zoom;
+    const copies = this.wrap
+      ? [-1, 0, 1].flatMap(kx => [-1, 0, 1].map(ky => [kx * spanX, ky * spanY]))
+      : [[0, 0]];
     this.hits = [];
     let cursor = 0, animal = 0;
     const population: Record<Kind, number[][]> = { plant: [], herbivore: [], carnivore: [] };
@@ -176,12 +202,14 @@ export class EcosystemMap {
         const traits = kind === "plant" ? undefined : shapes[animal++];
         if (traits) population[kind].push(traits);
         if (this.selection && id[0] === this.selection[0] && id[1] === this.selection[1]) selectedTraits = traits;
-        const px = x * sx + ox, py = y * sy + oy;
         const size = Math.max(kind === "plant" ? 8 : 17, r * Math.min(sx, sy) * 2);
-        if (px < -size || py < -size || px > width + size || py > height + size) continue;
-        if (kind === "plant") drawPlantSprite(ctx, px, py, state, size, [red, green, blue]);
-        else drawCreature(ctx, kind, px, py, size, [red, green, blue], creatureShape(kind, traits));
-        this.hits.push({ id, kind, x: px, y: py, radius: Math.max(9, size / 2) });
+        for (const [dx, dy] of copies) {
+          const px = x * sx + ox + dx, py = y * sy + oy + dy;
+          if (px < -size || py < -size || px > width + size || py > height + size) continue;
+          if (kind === "plant") drawPlantSprite(ctx, px, py, state, size, [red, green, blue]);
+          else drawCreature(ctx, kind, px, py, size, [red, green, blue], creatureShape(kind, traits));
+          this.hits.push({ id, kind, x: px, y: py, radius: Math.max(9, size / 2) });
+        }
       }
     }
     if (!this.selection || this.removed) return;

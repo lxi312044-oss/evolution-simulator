@@ -14,7 +14,7 @@ nav{display:flex;gap:8px}nav a{color:#b9e6cc;padding:.55rem .9rem;border:1px sol
 body[data-mode="play"] #play-link,body[data-mode="dev"] #dev-link{background:#b9e6cc;color:#13261d}
 body[data-mode="play"] main{max-width:1500px}
 .layout{align-items:start}.world-panel{min-width:0}#world{touch-action:none;cursor:crosshair}
-.map-tools{align-items:center;margin:0 0 12px}.map-tools span{color:#a3c3b6;font-size:13px}.follow-label{color:#d6eadf;font-size:13px;display:inline-flex;align-items:center;gap:4px}
+.map-tools{align-items:center;margin:0 0 12px}.map-tools span{color:#a3c3b6;font-size:13px}.wrap-label{display:flex;align-items:center;gap:6px;margin-top:10px;color:#d6eadf;font-size:14px}.follow-label{color:#d6eadf;font-size:13px;display:inline-flex;align-items:center;gap:4px}
 #inspector{border-bottom:1px solid #345047;padding-bottom:14px;margin-bottom:18px}h2{font-size:17px;margin:0 0 12px}
 #individual dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:13px}
 #individual dd{margin:0;text-align:right;overflow-wrap:anywhere}#individual dt{color:#abc6b9}

@@ -113,6 +113,17 @@ function mergeMissing<T>(defaults: T, source: unknown): T {
   }
   return result as T;
 }
+/** Issue #87: the opposite edges of the world meet (`world.wrap`), chosen with the checkbox. */
+function withWrap(source: Config, wrap: boolean): Config {
+  const next = structuredClone(source);
+  const world = next.world as typeof next.world & { wrap?: boolean };
+  if (wrap) world.wrap = true;
+  else delete world.wrap;
+  return next;
+}
+function wraps(c: Config): boolean {
+  return Boolean((c.world as typeof c.world & { wrap?: boolean }).wrap);
+}
 function normalizeConfig(source: unknown): Config {
   if (source === null || typeof source !== "object" || Array.isArray(source)) {
     throw new Error("設定JSONはオブジェクトである必要があります");
@@ -262,7 +273,7 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  el("pending").textContent="編集中の設定は実行中の設定と一致しています";
  el("settings-error").textContent="";
  el("running-config").textContent=`実行中 · Seed ${nextConfig.seed} · 植物毒 ${nextConfig.toxin.enabled ? "ON" : "OFF"}`;
- el("phase19-active").textContent=playNames[condition] ?? condition;
+ el("phase19-active").textContent=(playNames[condition] ?? condition)+(wraps(nextConfig)?"・端をつなぐ（Issue #87）":"");
  el("preset-note").textContent=playNotes[condition] ?? "";
  render();
  if(dev) status.textContent=`設定適用完了 — Seed ${nextConfig.seed} / 肉食動物初期 ${nextConfig.initial_population.carnivores} / 持続探索 ${nextConfig.carnivores.persistent_search_enabled}`;
@@ -324,7 +335,7 @@ function render(){
   const shapes=JSON.parse(simulation.animal_shape_snapshot_json()) as number[][];
   diets.forEach((d,i)=>{if(shapes[i])shapes[i]=[...shapes[i],d];});
   const {width,height,land_columns:columns,land_rows:rows}=activeConfig.world;
-  el("field-description").textContent=`${columns} × ${rows} 土地セル / ${width} × ${height}`;
+  el("field-description").textContent=`${columns} × ${rows} 土地セル / ${width} × ${height}`+(wraps(activeConfig)?"・端はつながっています":"");
   map.draw({
     plant: JSON.parse(simulation.plant_color_snapshot_json()),
     herbivore: JSON.parse(simulation.herbivore_color_snapshot_json()),
@@ -481,14 +492,19 @@ async function main(){
       conditionSelect.add(new Option("URL指定の環境", requested));
   }
   conditionSelect.value = requested && Object.hasOwn(phase19Configs, requested) ? requested : startupWebPreset;
+  // Issue #87: ?wrap=1 or the checkbox makes the opposite edges of the world meet.
+  const wrapBox = el("wrap-edges") as HTMLInputElement;
+  wrapBox.checked = new URLSearchParams(location.search).get("wrap") === "1";
   conditionSelect.onchange=()=>{
     try{
-      const next=structuredClone(phase19Configs[conditionSelect.value]);
+      const next=withWrap(phase19Configs[conditionSelect.value], wrapBox.checked);
       installConfig(next,conditionSelect.value);
       baseline=structuredClone(next);
       showConfigInControls(next);
       const url = new URL(location.href);
       url.searchParams.set("preset",conditionSelect.value);
+      if (wrapBox.checked) url.searchParams.set("wrap","1");
+      else url.searchParams.delete("wrap");
       history.replaceState(null,"",url);
       updateLinks();
     }catch(e){status.textContent=`条件変更エラー: ${String(e)}`;}
@@ -498,7 +514,8 @@ async function main(){
   const updateLinks = () => {
     for (const mode of ["play", "dev"]) (el(mode+"-link") as HTMLAnchorElement).href = "/" + mode + location.search;
   };
-  baseline = structuredClone(phase19Configs[conditionSelect.value]);
+  wrapBox.onchange = () => conditionSelect.dispatchEvent(new Event("change"));
+  baseline = withWrap(phase19Configs[conditionSelect.value], wrapBox.checked);
   installConfig(baseline, conditionSelect.value);
   showConfigInControls(baseline);
   updateLinks();
