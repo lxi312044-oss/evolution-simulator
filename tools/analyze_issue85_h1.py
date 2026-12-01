@@ -47,8 +47,8 @@ def main():
     summ = {arm: {sd: seed_summary(r) for sd, r in found[arm].items()} for _, arm in arms}
     c = summ[control]
     print("### 50000〜100000 Tick（8 seed の平均）と、対照と比べた seed の数")
-    print("| 条件 | 毒で説明できる割合 | 対照より高い seed | 無毒が有毒の色の近くにいる割合 | 対照より低い seed | 避ける割合 守られた/擬態 | 擬態÷守られた | 対照より低い seed | 有毒と無毒の平均の色の距離 | 色の広がり | 系統の数 | 毒のない食事の割合 有毒/無毒 |")
-    print("|" + "---|" * 12)
+    print("| 条件 | 毒で説明できる割合 | 対照より高い seed | 無毒が有毒の色の近くにいる割合 | 対照より低い seed | 避ける割合 守られた/擬態 | 擬態÷守られた | 対照より低い seed | 有毒と無毒の平均の色の距離 | 色の広がり | 対照より広い seed | 系統の数 | 毒のない食事の割合 有毒/無毒 |")
+    print("|" + "---|" * 13)
     for name, arm in arms:
         ss = summ[arm]
         vals = list(ss.values())
@@ -73,7 +73,7 @@ def main():
             f"{fmt(mean([s['near'] for s in vals]), 3)} | {better('near', False)} | "
             f"{fmt(mean([s['ad'] for s in vals]), 2)}/{fmt(mean([s['am'] for s in vals]), 2)} | "
             f"{fmt(mean([s['ratio'] for s in vals]), 3)} | {better('ratio', False)} | "
-            f"{fmt(mean([s['dist'] for s in vals]), 3)} | {fmt(mean([s['spread'] for s in vals]), 3)} | "
+            f"{fmt(mean([s['dist'] for s in vals]), 3)} | {fmt(mean([s['spread'] for s in vals]), 3)} | {better('spread', True)} | "
             f"{fmt(mean([s['lineages'] for s in vals]), 1)} | {fmt(safe[0], 3)}/{fmt(safe[1], 3)} |"
         )
 
