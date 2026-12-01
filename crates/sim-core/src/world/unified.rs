@@ -64,6 +64,9 @@ pub struct UnifiedDebug {
     pub attacks_by_group: [u64; 3],
     pub choice_first: [u64; 3],
     pub choice_skipped: [u64; 3],
+    /// G3 (observation): kills by the prey's mimicry group at the last census, by carnivores
+    /// (two-body world) or hunters (one-body world).
+    pub kills_by_group: [u64; 3],
 }
 
 /// E1 (observation): the Issue #76 mimicry indicators with the predators of this world:
@@ -117,6 +120,9 @@ pub struct UnifiedBook {
     cooldown: BTreeMap<EntityId, u32>,
     /// Stage 2 (B): each hunter's memory of prey colors, when kept apart from plant colors.
     pub(super) prey_memory: BTreeMap<EntityId, PlantColorMemory>,
+    /// G3 (observation): the founder (an animal present at the start, or born from a
+    /// carnivore) each living animal descends from; absent = itself.
+    pub(super) founder: BTreeMap<EntityId, EntityId>,
     pub debug: UnifiedDebug,
 }
 
@@ -182,6 +188,47 @@ impl World {
         if self.unified_settings().is_some_and(|u| u.prey_non_kin) {
             self.unified.parent.insert(child, parent);
         }
+        // G3 (observation): lineage of founders.
+        let founder = self.unified.founder.get(&parent).copied().unwrap_or(parent);
+        self.unified.founder.insert(child, founder);
+    }
+
+    /// G3 (observation): number of founder lineages among living animals.
+    pub fn founder_lineages(&self) -> usize {
+        self.animals
+            .items
+            .iter()
+            .map(|a| self.unified.founder.get(&a.id).copied().unwrap_or(a.id))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
+    /// G3 (observation): share of the variance of living animals' visible colors (summed over
+    /// the three channels) explained by the toxic trait.
+    pub fn color_toxicity_r2(&self) -> Option<f64> {
+        let rgb = |c: u32| [24, 16, 8].map(|shift| f64::from((c >> shift) & 255) / 255.);
+        let mut groups: [Vec<[f64; 3]>; 2] = [Vec::new(), Vec::new()];
+        for a in &self.animals.items {
+            let c = rgb(super::animal_toxin::visible_color(a.genes.body_color));
+            groups[usize::from(!self.herbivore_is_toxic(a.id))].push(c);
+        }
+        let n = (groups[0].len() + groups[1].len()) as f64;
+        if groups[0].is_empty() || groups[1].is_empty() {
+            return None;
+        }
+        let mean = |v: &[[f64; 3]]| {
+            let k = v.len() as f64;
+            [0, 1, 2].map(|c| v.iter().map(|x| x[c]).sum::<f64>() / k)
+        };
+        let all: Vec<[f64; 3]> = groups.concat();
+        let m = mean(&all[..]);
+        let sq = |a: [f64; 3], b: [f64; 3]| (0..3).map(|c| (a[c] - b[c]).powi(2)).sum::<f64>();
+        let total: f64 = all.iter().map(|&x| sq(x, m)).sum();
+        let between: f64 = groups
+            .iter()
+            .map(|g| g.len() as f64 * sq(mean(&g[..]), m))
+            .sum();
+        (total > 0. && n > 0.).then(|| between / total)
     }
 
     /// Whether animals `i` and `j` may be hunter and prey of each other by the rule in use
@@ -722,6 +769,7 @@ impl World {
         );
         if before > 0. && prey.hp <= 0. {
             self.unified.debug.kills += 1;
+            self.unified.debug.kills_by_group[group] += 1;
             self.unified.chasing.remove(&hunter_id);
             if bonus_n > 0. || bonus_e > 0. {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);

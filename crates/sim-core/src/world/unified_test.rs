@@ -500,6 +500,9 @@ fn a_prey_learning_gain_needs_a_separate_prey_memory() {
 /// F1: learned risk for a prey color after one tick of toxin damage, with gain `gain`.
 fn risk_after_damage(gain: f64) -> f64 {
     let mut w = fixture_2(true, |c| {
+        c.toxin.enabled = true;
+        c.toxin.damage_threshold = 0.1;
+        c.toxin.hp_damage_per_excess_unit = 0.01;
         let u = unified_mut(c);
         u.prey_memory_separate = true;
         u.prey_learning_gain = gain;
@@ -512,8 +515,8 @@ fn risk_after_damage(gain: f64) -> f64 {
         .prey_memory
         .entry(hunter)
         .or_default()
-        .ingest(color, 0, 2.);
-    w.animals.items[0].toxin_load = 2.;
+        .ingest(color, 0, 5.);
+    w.animals.items[0].toxin_load = 5.;
     w.step(1).unwrap();
     w.unified.prey_memory[&hunter].color_risk(color)
 }
@@ -524,4 +527,10 @@ fn a_prey_learning_gain_strengthens_toxin_harm_in_the_prey_memory() {
     let strong = risk_after_damage(400.);
     assert!(base > 0., "no harm learned");
     assert!(strong > 100. * base, "gain not applied: {base} -> {strong}");
+}
+
+#[test]
+fn founder_lineages_start_with_one_per_animal() {
+    let w = fixture_2(true, |_| {});
+    assert_eq!(w.founder_lineages(), 2);
 }
