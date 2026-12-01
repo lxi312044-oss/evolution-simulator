@@ -1,6 +1,7 @@
 //! Issue #85 (opt-in, stage 1): one body for all animals; the diet value is a gradient of
 //! behavior. See `UnifiedBodySettings` for the rules. Nothing here runs unless
 //! `diet_gene.unified` is set, and it never draws from the ecology RNG.
+use super::plant_color_learning::PlantColorMemory;
 use super::World;
 use crate::config::UnifiedBodySettings;
 use crate::entity::EntityId;
@@ -39,6 +40,47 @@ pub struct UnifiedDebug {
     pub toxin_dose: f64,
     pub counterattacks: u64,
     pub counter_energy: f64,
+    /// Stage 2 diagnosis, by the chooser's diet level [herbivore, omnivore, carnivore] and the
+    /// nearest eligible prey's toxic trait [toxic, non-toxic]: seen and skipped for color.
+    pub seen_by_level: [[u64; 2]; 3],
+    pub refused_by_level: [[u64; 2]; 3],
+    /// Stage 2 diagnosis: choosers at 0.3 or above whose memory holds harm for the nearest
+    /// eligible prey's color, and new chases, by the prey's toxic trait.
+    pub harm_known: [u64; 2],
+    pub hunts_started: [u64; 2],
+    /// Stage 2 diagnosis: toxin moved to hunters by the prey's toxic trait [toxic, non-toxic]
+    /// and its source [made by the prey, from plants].
+    pub dose_split: [[f64; 2]; 2],
+    /// Stage 2 diagnosis, by the prey's strength [strong, weak] (aggression x hp / 60 at or
+    /// above herbivores.counterattack_strength_threshold): nearest eligible prey seen and
+    /// skipped for color by choosers at 0.3 or above, and bites.
+    pub seen_strength: [u64; 2],
+    pub refused_strength: [u64; 2],
+    pub bites_strength: [u64; 2],
+    /// E1 (the Issue #76 ruler with hunters, value 0.3 or above, as predators): bites by the
+    /// prey's mimicry group [defended, mimic, other] at the last census, and choice scenes
+    /// (a hunter sees both a mimic and an other eligible prey) by the nearest prey's group,
+    /// and of those, scenes where its color was refused.
+    pub attacks_by_group: [u64; 3],
+    pub choice_first: [u64; 3],
+    pub choice_skipped: [u64; 3],
+}
+
+/// E1 (observation): the Issue #76 mimicry indicators with the predators of this world:
+/// carnivores in the two-body world, hunters (diet value 0.3 or above) in the one-body world.
+#[derive(Debug, Default, Clone)]
+pub struct PredatorMimicry {
+    pub predators: usize,
+    pub counts: [u64; 3],
+    /// Per group, the mean over its members of the share of predators whose color memory
+    /// refuses that member's color.
+    pub avoided: [Option<f64>; 3],
+    pub attacks: [u64; 3],
+    pub exposure: [u64; 3],
+    pub mimic_share: Option<f64>,
+    pub mean_distance: Option<f64>,
+    pub choice_first: [u64; 3],
+    pub choice_skipped: [u64; 3],
 }
 
 /// Level of a diet value: 0 below 0.3, 1 from 0.3 to below 0.7, 2 from 0.7.
@@ -73,6 +115,8 @@ pub struct UnifiedBook {
     chasing: BTreeMap<EntityId, EntityId>,
     /// Ticks until each hunter may bite again.
     cooldown: BTreeMap<EntityId, u32>,
+    /// Stage 2 (B): each hunter's memory of prey colors, when kept apart from plant colors.
+    pub(super) prey_memory: BTreeMap<EntityId, PlantColorMemory>,
     pub debug: UnifiedDebug,
 }
 
@@ -258,16 +302,56 @@ impl World {
             .unified_near(x, y)
             .filter(|&j| eligible(self, j))
             .min_by(by_distance)?;
+        // E1 (observation): choice scenes for hunters at 0.3 or above.
+        if diet_level(own) > 0 {
+            let mut seen = [false; 3];
+            for j in self.unified_near(x, y).filter(|&j| eligible(self, j)) {
+                if let Some(g) = self.mimicry_census_group(self.animals.items[j].id) {
+                    seen[g] = true;
+                }
+            }
+            if seen[1] && seen[2] {
+                if let Some(g) = self.mimicry_census_group(self.animals.items[first].id) {
+                    self.unified.debug.choice_first[g] += 1;
+                    if u.prey_color_learning
+                        && !self.unified_allows(i, first, u.prey_memory_separate)
+                    {
+                        self.unified.debug.choice_skipped[g] += 1;
+                    }
+                }
+            }
+        }
         // Stage 2: the nearest prey whose color the hunter's memory allows.
         let mut nearest = first;
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(first);
+            let level = diet_level(own);
+            let strength = self.unified_strength_class(first);
             self.unified.debug.prey_seen[class] += 1;
-            if u.prey_color_learning && !self.unified_allows(i, first) {
+            self.unified.debug.seen_by_level[level][class] += 1;
+            if level > 0 {
+                self.unified.debug.seen_strength[strength] += 1;
+            }
+            let color =
+                super::animal_toxin::visible_color(self.animals.items[first].genes.body_color);
+            if level > 0
+                && self
+                    .unified_prey_memory(id, u.prey_memory_separate)
+                    .is_some_and(|m| m.has_harm_for_color(color))
+            {
+                self.unified.debug.harm_known[class] += 1;
+            }
+            if u.prey_color_learning && !self.unified_allows(i, first, u.prey_memory_separate) {
                 self.unified.debug.prey_refused[class] += 1;
+                self.unified.debug.refused_by_level[level][class] += 1;
+                if level > 0 {
+                    self.unified.debug.refused_strength[strength] += 1;
+                }
                 nearest = self
                     .unified_near(x, y)
-                    .filter(|&j| eligible(self, j) && self.unified_allows(i, j))
+                    .filter(|&j| {
+                        eligible(self, j) && self.unified_allows(i, j, u.prey_memory_separate)
+                    })
                     .min_by(by_distance)?;
             }
         }
@@ -312,6 +396,10 @@ impl World {
             .chasing
             .insert(id, self.animals.items[nearest].id);
         self.unified.debug.hunt_ticks += 1;
+        if u.prey_toxins || u.prey_color_learning {
+            let class = self.unified_toxic_class(nearest);
+            self.unified.debug.hunts_started[class] += 1;
+        }
         Some(nearest)
     }
 
@@ -324,24 +412,186 @@ impl World {
             .count()
     }
 
+    /// 0 if animal `j` is strong enough to counterattack, else 1 (stage 2 observation).
+    fn unified_strength_class(&self, j: usize) -> usize {
+        let p = &self.animals.items[j];
+        let strength = f64::from(p.genes.aggression) * f64::from(p.genes.adult_max_hp) / 60.;
+        usize::from(strength < self.config.herbivores.counterattack_strength_threshold)
+    }
+
+    /// Observation (stage 2): how far apart the visible colors of living animals with and
+    /// without the toxic trait are. Returns the share of non-toxic animals whose color is within
+    /// `radius` of some toxic animal's color, the mean distance from a non-toxic animal's color
+    /// to the nearest toxic one, and the share of toxic animals within `radius` of some
+    /// non-toxic animal's color (distances as in the color memory, 0..sqrt(3)).
+    pub fn toxic_color_overlap(&self, radius: f64) -> [Option<f64>; 3] {
+        use super::animal_toxin::visible_color;
+        use super::plant_color_learning::color_distance;
+        let (mut toxic, mut other) = (Vec::new(), Vec::new());
+        for a in &self.animals.items {
+            let color = visible_color(a.genes.body_color);
+            if self.herbivore_is_toxic(a.id) {
+                toxic.push(color);
+            } else {
+                other.push(color);
+            }
+        }
+        let nearest = |c: u32, set: &[u32]| {
+            set.iter()
+                .map(|&d| color_distance(c, d))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let share = |from: &[u32], to: &[u32]| {
+            (!from.is_empty() && !to.is_empty()).then(|| {
+                from.iter().filter(|&&c| nearest(c, to) < radius).count() as f64 / from.len() as f64
+            })
+        };
+        let mean = (!other.is_empty() && !toxic.is_empty())
+            .then(|| other.iter().map(|&c| nearest(c, &toxic)).sum::<f64>() / other.len() as f64);
+        [share(&other, &toxic), mean, share(&toxic, &other)]
+    }
+
+    /// Observation (stage 2, C1): the mean distance of living animals' visible colors from
+    /// their mean color, and the distance between the mean colors of the animals with and
+    /// without the toxic trait (same units as the color memory).
+    pub fn color_spread(&self) -> [Option<f64>; 2] {
+        let rgb = |c: u32| [24, 16, 8].map(|shift| f64::from((c >> shift) & 255) / 255.);
+        let centroid = |colors: &[[f64; 3]]| {
+            (!colors.is_empty()).then(|| {
+                let n = colors.len() as f64;
+                [0, 1, 2].map(|k| colors.iter().map(|c| c[k]).sum::<f64>() / n)
+            })
+        };
+        let distance =
+            |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+        let (mut all, mut toxic, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        for a in &self.animals.items {
+            let c = rgb(super::animal_toxin::visible_color(a.genes.body_color));
+            all.push(c);
+            if self.herbivore_is_toxic(a.id) {
+                toxic.push(c);
+            } else {
+                other.push(c);
+            }
+        }
+        let spread = centroid(&all[..])
+            .map(|m| all.iter().map(|&c| distance(c, m)).sum::<f64>() / all.len() as f64);
+        let split = centroid(&toxic[..])
+            .zip(centroid(&other[..]))
+            .map(|(a, b)| distance(a, b));
+        [spread, split]
+    }
+
     /// 0 if animal `j` has the inherited toxic trait, else 1 (stage 2 observation).
     fn unified_toxic_class(&self, j: usize) -> usize {
         usize::from(!self.herbivore_is_toxic(self.animals.items[j].id))
     }
 
+    /// The memory animal `id` keeps prey colors in: its own prey memory when `separate`
+    /// (stage 2 B), else the plant-color memory.
+    fn unified_prey_memory(&self, id: EntityId, separate: bool) -> Option<&PlantColorMemory> {
+        if separate {
+            self.unified.prey_memory.get(&id)
+        } else {
+            self.plant_color_learning.get(&id)
+        }
+    }
+
+    /// As `unified_prey_memory`, created when missing.
+    pub(super) fn unified_prey_memory_mut(
+        &mut self,
+        id: EntityId,
+        separate: bool,
+    ) -> &mut PlantColorMemory {
+        if separate {
+            self.unified.prey_memory.entry(id).or_default()
+        } else {
+            self.plant_color_learning.entry(id).or_default()
+        }
+    }
+
     /// Whether hunter `i`'s color memory allows prey `j` at its current hunger (stage 2).
-    fn unified_allows(&self, i: usize, j: usize) -> bool {
+    fn unified_allows(&self, i: usize, j: usize, separate: bool) -> bool {
+        let color = super::animal_toxin::visible_color(self.animals.items[j].genes.body_color);
+        self.unified_allows_color(i, color, separate)
+    }
+
+    /// Whether hunter `i`'s color memory allows a prey of visible color `color` at its
+    /// current hunger.
+    fn unified_allows_color(&self, i: usize, color: u32, separate: bool) -> bool {
         let h = &self.config.herbivores;
         let hunter = &self.animals.items[i];
-        let Some(memory) = self.plant_color_learning.get(&hunter.id) else {
+        let Some(memory) = self.unified_prey_memory(hunter.id, separate) else {
             return true;
         };
         let capacity = f64::from(hunter.genes.adult_max_hp) * h.max_energy_per_hp;
         let fraction = self.resources.energy_balance(hunter.reserve).unwrap_or(0.) / capacity;
-        memory.allows(
-            super::animal_toxin::visible_color(self.animals.items[j].genes.body_color),
-            fraction,
-        )
+        memory.allows(color, fraction)
+    }
+
+    /// E1 (observation): the Issue #76 mimicry indicators with this world's predators.
+    /// Groups, exposure, mimic share and distance come from the Issue #72 census; in the
+    /// one-body world the avoidance, attacks and choice scenes are those of hunters (diet value
+    /// 0.3 or above; a hunter never counts itself), and hunters without prey color learning
+    /// avoid nothing.
+    pub fn predator_mimicry(&self) -> PredatorMimicry {
+        let m = self.mimicry_value();
+        let u64s = |k: &str| {
+            let v = &m[k];
+            [0, 1, 2].map(|g| v[super::mimicry::GROUPS[g]].as_u64().unwrap_or(0))
+        };
+        let mut out = PredatorMimicry {
+            counts: u64s("counts"),
+            exposure: u64s("individual_ticks"),
+            mimic_share: m["mimic_share_of_undefended"].as_f64(),
+            mean_distance: m["mean_distance_to_defended"].as_f64(),
+            ..Default::default()
+        };
+        let Some(u) = self.unified_settings() else {
+            out.predators = self.carnivores.len();
+            out.attacks = u64s("attacks");
+            out.avoided =
+                [0, 1, 2].map(|g| m["avoided_by_carnivores"][super::mimicry::GROUPS[g]].as_f64());
+            (out.choice_first, out.choice_skipped) = self.mimicry_choice_counts();
+            return out;
+        };
+        let hunters: Vec<usize> = (0..self.animals.items.len())
+            .filter(|&i| {
+                diet_level(
+                    self.diet_value(self.animals.items[i].id, false)
+                        .unwrap_or(0.),
+                ) > 0
+            })
+            .collect();
+        out.predators = hunters.len();
+        out.attacks = self.unified.debug.attacks_by_group;
+        out.choice_first = self.unified.debug.choice_first;
+        out.choice_skipped = self.unified.debug.choice_skipped;
+        let groups = self.mimicry_groups(&self.defended_colors());
+        let mut avoided = [0f64; 3];
+        for (j, &g) in groups.iter().enumerate() {
+            let others = hunters.iter().filter(|&&i| i != j).count();
+            if others == 0 {
+                continue;
+            }
+            let refusing = if u.prey_color_learning {
+                let color =
+                    super::animal_toxin::visible_color(self.animals.items[j].genes.body_color);
+                hunters
+                    .iter()
+                    .filter(|&&i| {
+                        i != j && !self.unified_allows_color(i, color, u.prey_memory_separate)
+                    })
+                    .count()
+            } else {
+                0
+            };
+            avoided[g] += refusing as f64 / others as f64;
+        }
+        out.avoided = [0, 1, 2].map(|g| {
+            (out.counts[g] > 0 && !hunters.is_empty()).then(|| avoided[g] / out.counts[g] as f64)
+        });
+        out
     }
 
     /// Pay animal `i`'s upkeep of fangs and muscles for this tick (stage 1b).
@@ -443,19 +693,23 @@ impl World {
         };
         let (bite_n, bite_e) = (c.bite_nutrients, c.bite_energy);
         let (bonus_n, bonus_e) = (c.kill_bonus_nutrients, c.kill_bonus_energy);
-        let learn = u.prey_color_learning;
+        let (learn, separate) = (u.prey_color_learning, u.prey_memory_separate);
         let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
         let (eaten, _) = take(self, bite_n, bite_e)?;
         if u.prey_toxins {
-            let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn);
+            let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn, separate);
             self.unified.debug.toxin_dose += dose;
         }
         let hunter_id = self.animals.items[i].id;
         self.unified.cooldown.insert(hunter_id, cooldown);
         self.unified.debug.bites += 1;
+        let group = self.mimicry_attack_group(j);
+        self.unified.debug.attacks_by_group[group] += 1;
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(j);
             self.unified.debug.bites_by_toxicity[class] += 1;
+            let strength = self.unified_strength_class(j);
+            self.unified.debug.bites_strength[strength] += 1;
         }
         let prey = &mut self.animals.items[j];
         let damage = bite_damage(u, value, prey.defense_active) as f32;
@@ -473,7 +727,8 @@ impl World {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
                 let (eaten, _) = take(self, bonus_n, bonus_e)?;
                 if u.prey_toxins {
-                    let dose = self.unified_transfer_toxin(j, i, body_before, eaten, learn);
+                    let dose =
+                        self.unified_transfer_toxin(j, i, body_before, eaten, learn, separate);
                     self.unified.debug.toxin_dose += dose;
                 }
             }
@@ -497,9 +752,7 @@ impl World {
             self.unified.debug.counter_energy += injury;
             self.unified.chasing.remove(&hunter_id);
             if learn_injury {
-                self.plant_color_learning
-                    .entry(hunter_id)
-                    .or_default()
+                self.unified_prey_memory_mut(hunter_id, separate)
                     .observe_injury(
                         super::animal_toxin::visible_color(prey_color),
                         requested / 60.,

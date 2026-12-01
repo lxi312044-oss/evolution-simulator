@@ -294,6 +294,7 @@ fn fixture_2(learning: bool, set: impl Fn(&mut SimulationConfig)) -> World {
 fn stage_2_settings_are_not_serialized_when_off() {
     let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
     assert!(!text.contains("prey_toxins") && !text.contains("prey_color_learning"));
+    assert!(!text.contains("prey_memory_separate") && !text.contains("prey_learning_gain"));
 }
 
 #[test]
@@ -361,4 +362,169 @@ fn a_strong_prey_counterattacks() {
     }
     assert!(w.unified.debug.counterattacks > 0);
     assert!(w.unified.debug.counter_energy > 0.);
+}
+
+#[test]
+fn a_separate_prey_memory_needs_prey_color_learning() {
+    let mut cfg = config(0.3);
+    cfg.herbivores.color_learning_enabled = true;
+    let u = unified_mut(&mut cfg);
+    u.prey_toxins = true;
+    u.prey_memory_separate = true;
+    assert!(cfg.validate().is_err());
+    unified_mut(&mut cfg).prey_color_learning = true;
+    assert!(cfg.validate().is_ok());
+}
+
+/// Stage 2 B: the stage 2 fixture with prey colors in a memory of their own.
+fn fixture_2b() -> World {
+    fixture_2(true, |c| unified_mut(c).prey_memory_separate = true)
+}
+
+#[test]
+fn with_a_separate_memory_the_prey_color_goes_to_the_prey_memory() {
+    let mut w = fixture_2b();
+    w.animals.items[1].toxin_load = 5.;
+    let color = super::animal_toxin::visible_color(w.animals.items[1].genes.body_color);
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+    }
+    assert!(w.unified.debug.toxin_dose > 0.);
+    let id = w.animals.items[0].id;
+    let prey_memory = w.unified.prey_memory.get(&id).expect("no prey memory");
+    assert!(
+        !prey_memory.ingest_effect(color).0,
+        "prey color not in the prey memory"
+    );
+    assert!(
+        w.plant_color_learning
+            .get(&id)
+            .is_none_or(|m| m.ingest_effect(color).0),
+        "prey color in the plant memory"
+    );
+}
+
+#[test]
+fn with_a_separate_memory_plant_harm_does_not_stop_hunting() {
+    let mut w = fixture_2b();
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.plant_color_learning
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    for _ in 0..40 {
+        w.step(1).unwrap();
+        if w.unified.debug.bites > 0 {
+            break;
+        }
+    }
+    assert!(w.unified.debug.bites > 0, "plant harm stopped the hunt");
+}
+
+#[test]
+fn with_a_separate_memory_prey_harm_stops_hunting() {
+    let mut w = fixture_2b();
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.unified
+        .prey_memory
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    w.step(20).unwrap();
+    assert!(w.unified.debug.prey_refused[0] + w.unified.debug.prey_refused[1] > 0);
+    assert_eq!(w.unified.debug.bites, 0);
+}
+
+/// E1: share of hunters refusing each animal's color, weighted back to refusals.
+fn refusals(w: &World) -> f64 {
+    let p = w.predator_mimicry();
+    (0..3)
+        .map(|g| p.avoided[g].unwrap_or(0.) * p.counts[g] as f64)
+        .sum()
+}
+
+#[test]
+fn predator_mimicry_counts_hunters_refusing_a_prey_color() {
+    let mut w = fixture_2(true, |_| {});
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    assert_eq!(w.predator_mimicry().predators, 1);
+    assert!(refusals(&w).abs() < 1e-12);
+    w.plant_color_learning
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    assert!((refusals(&w) - 1.).abs() < 1e-9);
+}
+
+#[test]
+fn predator_mimicry_without_prey_learning_avoids_nothing() {
+    let mut w = fixture_2(false, |_| {});
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.plant_color_learning
+        .entry(hunter)
+        .or_default()
+        .observe_injury(color, 0.1);
+    assert!(refusals(&w).abs() < 1e-12);
+}
+
+#[test]
+fn a_prey_learning_gain_needs_a_separate_prey_memory() {
+    let mut cfg = config(0.3);
+    cfg.herbivores.color_learning_enabled = true;
+    let u = unified_mut(&mut cfg);
+    u.prey_toxins = true;
+    u.prey_color_learning = true;
+    u.prey_learning_gain = 400.;
+    assert!(cfg.validate().is_err());
+    unified_mut(&mut cfg).prey_memory_separate = true;
+    assert!(cfg.validate().is_ok());
+    unified_mut(&mut cfg).prey_learning_gain = 20000.;
+    assert!(cfg.validate().is_err());
+}
+
+/// F1: learned risk for a prey color after one tick of toxin damage, with gain `gain`.
+fn risk_after_damage(gain: f64) -> f64 {
+    let mut w = fixture_2(true, |c| {
+        c.toxin.enabled = true;
+        c.toxin.damage_threshold = 0.1;
+        c.toxin.hp_damage_per_excess_unit = 0.01;
+        let u = unified_mut(c);
+        u.prey_memory_separate = true;
+        u.prey_learning_gain = gain;
+    });
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.unified
+        .prey_memory
+        .entry(hunter)
+        .or_default()
+        .ingest(color, 0, 5.);
+    w.animals.items[0].toxin_load = 5.;
+    w.step(1).unwrap();
+    w.unified.prey_memory[&hunter].color_risk(color)
+}
+
+#[test]
+fn a_prey_learning_gain_strengthens_toxin_harm_in_the_prey_memory() {
+    let base = risk_after_damage(0.);
+    let strong = risk_after_damage(400.);
+    assert!(base > 0., "no harm learned");
+    assert!(strong > 100. * base, "gain not applied: {base} -> {strong}");
 }

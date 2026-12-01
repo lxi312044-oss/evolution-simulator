@@ -82,14 +82,28 @@ fn config_for(arm: &str) -> SimulationConfig {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("KN needs UN<n>").prey_non_kin = true;
             }
-            // Issue #85 stage 2: PT prey toxins and counterattack; PL prey color learning.
-            "PT" | "PL" => {
+            // Herbivore counterattack (Issue #54 settings): CA<n> energy n/100, CT<n> strength
+            // threshold n/100.
+            // PG<n>: prey memory learning gain n (stage 2 F1, needs PS).
+            t if t.len() > 2 && &t[..2] == "PG" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
-                let u = u.expect("PT / PL need UN<n>");
-                if token == "PT" {
-                    u.prey_toxins = true;
-                } else {
-                    u.prey_color_learning = true;
+                u.expect("PG<n> needs UN<n>").prey_learning_gain = t[2..].parse().unwrap();
+            }
+            t if t.len() > 2 && &t[..2] == "CA" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.herbivores.counterattack_energy = percent(&t[1..]);
+            }
+            t if t.len() > 2 && &t[..2] == "CT" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.herbivores.counterattack_strength_threshold = percent(&t[1..]);
+            }
+            // Issue #85 stage 2: PT prey toxins and counterattack; PL prey color learning.
+            // PS: prey colors in a memory of their own (stage 2 B).
+            "PT" | "PL" | "PS" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                let u = u.expect("PT / PL / PS need UN<n>");
+                match token {
+                    "PT" => u.prey_toxins = true,
+                    "PL" => u.prey_color_learning = true,
+                    _ => u.prey_memory_separate = true,
                 }
             }
             t if t.len() > 2
@@ -148,6 +162,9 @@ const LOST: [&str; 4] = [
     "carnivore_nutrients",
     "carnivore_energy",
 ];
+/// E1 column groups, in the Issue #76 order.
+const GROUPS: [&str; 3] = ["defended", "mimic", "other"];
+
 /// Issue #85 stage 2 (cumulative, by the prey's toxic trait [toxic, non-toxic]) and the
 /// number of living animals with the toxic trait.
 const STAGE2: [&str; 10] = [
@@ -222,6 +239,48 @@ fn header() -> String {
     h.extend(UNIFIED.map(|k| format!("uni_{k}")));
     h.push("animal_species".into());
     h.extend(STAGE2.map(String::from));
+    for level in ["l0", "l1", "l2"] {
+        for what in ["seen", "refused"] {
+            for class in ["toxic", "nontoxic"] {
+                h.push(format!("uni_{what}_{level}_{class}"));
+            }
+        }
+    }
+    for what in ["harm_known", "hunts_started"] {
+        for class in ["toxic", "nontoxic"] {
+            h.push(format!("uni_{what}_{class}"));
+        }
+    }
+    for class in ["toxic", "nontoxic"] {
+        for source in ["made", "plant"] {
+            h.push(format!("uni_dose_{class}_{source}"));
+        }
+    }
+    for what in ["seen", "refused", "bites"] {
+        for class in ["strong", "weak"] {
+            h.push(format!("uni_{what}_{class}"));
+        }
+    }
+    h.extend(
+        [
+            "nontoxic_near_toxic_color",
+            "nontoxic_toxic_color_distance",
+            "toxic_near_nontoxic_color",
+            "color_spread",
+            "toxic_nontoxic_mean_color_distance",
+        ]
+        .map(String::from),
+    );
+    // E1: the Issue #76 mimicry indicators with this world's predators (carnivores, or
+    // hunters at diet value 0.3 or above in the one-body world).
+    h.push("mim_predators".into());
+    for k in ["n", "avoid", "attacks", "exposure"] {
+        h.extend(GROUPS.map(|g| format!("mim_{k}_{g}")));
+    }
+    h.extend(["mim_mimic_share", "mim_mean_distance"].map(String::from));
+    for k in ["choice_first", "choice_skipped"] {
+        h.extend(GROUPS.map(|g| format!("mim_{k}_{g}")));
+    }
     h.join(",")
 }
 
@@ -237,6 +296,8 @@ fn main() {
     let ticks: u64 = a[3].parse().unwrap();
     let every: u64 = a.get(4).map_or(500, |v| v.parse().unwrap());
     let mut w = World::new(c).unwrap();
+    // E1 (observation only): keep the census groups for choice scenes.
+    w.enable_mimicry_choice_observation();
     w.enable_risk_observation();
     println!("{}", header());
     let f = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x:.5}"));
@@ -305,6 +366,36 @@ fn main() {
                 format!("{:.3}", u.counter_energy),
                 w.toxic_animal_count().to_string(),
             ]);
+            for level in 0..3 {
+                for counts in [u.seen_by_level[level], u.refused_by_level[level]] {
+                    row.extend(counts.map(|n| n.to_string()));
+                }
+            }
+            for counts in [u.harm_known, u.hunts_started] {
+                row.extend(counts.map(|n| n.to_string()));
+            }
+            for split in u.dose_split {
+                row.extend(split.map(|x| format!("{x:.4}")));
+            }
+            for counts in [u.seen_strength, u.refused_strength, u.bites_strength] {
+                row.extend(counts.map(|n| n.to_string()));
+            }
+            row.extend(
+                w.toxic_color_overlap(0.25)
+                    .into_iter()
+                    .chain(w.color_spread())
+                    .map(|x| x.map_or(String::new(), |x| format!("{x:.4}"))),
+            );
+            let p = w.predator_mimicry();
+            let opt = |x: Option<f64>| x.map_or(String::new(), |x| format!("{x:.6}"));
+            row.push(p.predators.to_string());
+            row.extend(p.counts.map(|n| n.to_string()));
+            row.extend(p.avoided.map(opt));
+            row.extend(p.attacks.map(|n| n.to_string()));
+            row.extend(p.exposure.map(|n| n.to_string()));
+            row.extend([opt(p.mimic_share), opt(p.mean_distance)]);
+            row.extend(p.choice_first.map(|n| n.to_string()));
+            row.extend(p.choice_skipped.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
