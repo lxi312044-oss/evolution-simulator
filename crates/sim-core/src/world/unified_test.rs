@@ -294,7 +294,7 @@ fn fixture_2(learning: bool, set: impl Fn(&mut SimulationConfig)) -> World {
 fn stage_2_settings_are_not_serialized_when_off() {
     let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
     assert!(!text.contains("prey_toxins") && !text.contains("prey_color_learning"));
-    assert!(!text.contains("prey_memory_separate"));
+    assert!(!text.contains("prey_memory_separate") && !text.contains("prey_learning_gain"));
 }
 
 #[test]
@@ -480,4 +480,48 @@ fn predator_mimicry_without_prey_learning_avoids_nothing() {
         .or_default()
         .observe_injury(color, 0.1);
     assert!(refusals(&w).abs() < 1e-12);
+}
+
+#[test]
+fn a_prey_learning_gain_needs_a_separate_prey_memory() {
+    let mut cfg = config(0.3);
+    cfg.herbivores.color_learning_enabled = true;
+    let u = unified_mut(&mut cfg);
+    u.prey_toxins = true;
+    u.prey_color_learning = true;
+    u.prey_learning_gain = 400.;
+    assert!(cfg.validate().is_err());
+    unified_mut(&mut cfg).prey_memory_separate = true;
+    assert!(cfg.validate().is_ok());
+    unified_mut(&mut cfg).prey_learning_gain = 20000.;
+    assert!(cfg.validate().is_err());
+}
+
+/// F1: learned risk for a prey color after one tick of toxin damage, with gain `gain`.
+fn risk_after_damage(gain: f64) -> f64 {
+    let mut w = fixture_2(true, |c| {
+        let u = unified_mut(c);
+        u.prey_memory_separate = true;
+        u.prey_learning_gain = gain;
+    });
+    let (hunter, color) = (
+        w.animals.items[0].id,
+        super::animal_toxin::visible_color(w.animals.items[1].genes.body_color),
+    );
+    w.unified
+        .prey_memory
+        .entry(hunter)
+        .or_default()
+        .ingest(color, 0, 2.);
+    w.animals.items[0].toxin_load = 2.;
+    w.step(1).unwrap();
+    w.unified.prey_memory[&hunter].color_risk(color)
+}
+
+#[test]
+fn a_prey_learning_gain_strengthens_toxin_harm_in_the_prey_memory() {
+    let base = risk_after_damage(0.);
+    let strong = risk_after_damage(400.);
+    assert!(base > 0., "no harm learned");
+    assert!(strong > 100. * base, "gain not applied: {base} -> {strong}");
 }
