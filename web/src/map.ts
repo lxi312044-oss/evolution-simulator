@@ -154,7 +154,8 @@ export class EcosystemMap {
 
   draw(groups: Record<Kind, Sprite[]>, ids: Uint32Array,
     world: {width: number; height: number; land_columns: number; land_rows: number; wrap?: boolean},
-    inspect: (index: number, generation: number) => string, shapes: number[][] = []) {
+    inspect: (index: number, generation: number) => string, shapes: number[][] = [],
+    carcasses: number[][] = []) {
     const ctx = this.context;
     this.world = world;
     if (this.wrap !== Boolean(world.wrap)) {
@@ -192,6 +193,21 @@ export class EcosystemMap {
     const copies = this.wrap
       ? [-1, 0, 1].flatMap(kx => [-1, 0, 1].map(ky => [kx * spanX, ky * spanY]))
       : [[0, 0]];
+    // Issue #89: carcasses as small crosses in the dead animal's color (display only).
+    const mark = Math.max(4, 3 * Math.min(sx, sy));
+    ctx.lineWidth = 2;
+    for (const [x, y, red, green, blue] of carcasses) {
+      for (const [dx, dy] of copies) {
+        const px = x * sx + ox + dx, py = y * sy + oy + dy;
+        if (px < -mark || py < -mark || px > width + mark || py > height + mark) continue;
+        ctx.strokeStyle = `rgb(${red},${green},${blue})`;
+        ctx.beginPath();
+        ctx.moveTo(px - mark, py - mark); ctx.lineTo(px + mark, py + mark);
+        ctx.moveTo(px + mark, py - mark); ctx.lineTo(px - mark, py + mark);
+        ctx.stroke();
+      }
+    }
+    ctx.lineWidth = 1;
     this.hits = [];
     let cursor = 0, animal = 0;
     const population: Record<Kind, number[][]> = { plant: [], herbivore: [], carnivore: [] };

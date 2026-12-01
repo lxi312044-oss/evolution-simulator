@@ -545,6 +545,21 @@ impl Simulation {
         serde_json::to_string(&self.world.species_diet_levels()).unwrap_or_else(|_| "{}".into())
     }
 
+    /// Issue #89 (display): carcasses as [x, y, red, green, blue] (0-255), empty when off.
+    pub fn carcass_snapshot_json(&self) -> String {
+        let items: Vec<[f32; 5]> = self
+            .world
+            .carcasses
+            .items
+            .iter()
+            .map(|c| {
+                let [r, g, b] = c.color.rgb().map(|v| (v * 255.).round());
+                [c.x, c.y, r, g, b]
+            })
+            .collect();
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+    }
+
     /// Issue #85 (display): the mimicry indicators with this world's predators (carnivores, or
     /// hunters at diet value 0.3 or above in the one-body world), in the shape of `mimicry_json`.
     pub fn predator_mimicry_json(&self) -> String {

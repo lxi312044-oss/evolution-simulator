@@ -76,6 +76,8 @@ const playNames: Record<string, string> = {
   "standard-toxin": "通常毒",
   "stage4-fixed-candidate": "色を覚える捕食者",
   "stage4-fixed-baseline": "色のある草原",
+  "issue89-cr300": "標準＋死骸（300 Tick 残る、実験）",
+  "issue89-cr1500": "標準＋死骸（1500 Tick 残る、実験）",
   "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
   "issue85-u2": "一つの体 U2：学習400倍（実験）",
   "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
@@ -87,6 +89,8 @@ const playNotes: Record<string, string> = {
   "stage4-fixed-baseline": "色と毒性が部分的に対応する草原で、草食の餌選びを観察します。",
   "stage4-standard": "肉食は最初はいません。どの動物も食性の値（0＝草食〜1＝肉食）を持ち、子は親の値を少し変えて受け継ぎます。子の値が0.5以上なら肉食、0.5未満なら草食として生まれ、肉食から草食に戻ることもあります。境目に近い個体ほど食べ物から得られる量が減ります。草食は肉食を見た場所をしばらく覚えて十分離れるまで逃げ、空腹で恐れの低い個体ほど危険でも植物へ向かいます。植物の色は子に受け継がれながら少しずつ変わり、ごくまれに毒の有無も変わります。草食には毒を作る個体と作らない個体がいて（子の2%で入れ替わる）、肉食は食べた後の被毒経験から草食の色を覚えて避けます（40×40、Seed 90006）。",
   "standard-20261201": "2026-12-01 からの標準です（Issue #85 の候補U3を、マップの端をつないだ世界で。Issue #87）。全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます（学習400倍）。毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異は大きめです。右端の先は左端、下端の先は上端につながっています（40×40、Seed 90006）。",
+  "issue89-cr300": "今の標準に、死骸を足した世界です（Issue #89）。動物が死ぬと体がその場に死骸（×の印、生前の色）として残り、300 Tick かけて土に戻ります。食性の値0.3以上の狩る側は死骸を食べられ、死骸の毒が体に入るとその色を覚えて避けます（毒がなければ、その色の危険を下げます）。",
+  "issue89-cr1500": "今の標準に、死骸を足した世界です（Issue #89）。動物が死ぬと体がその場に死骸（×の印、生前の色）として残り、1500 Tick かけて土に戻ります。食性の値0.3以上の狩る側は死骸を食べられ、死骸の毒が体に入るとその色を覚えて避けます（毒がなければ、その色の危険を下げます）。",
   "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
   "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
   "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
@@ -146,6 +150,14 @@ phase19Configs["issue85-u1"] = normalizeConfig(unifiedU1);
 phase19Configs["issue85-u2"] = normalizeConfig(unifiedU2);
 phase19Configs["issue85-u3"] = normalizeConfig(unifiedU3);
 phase19Configs["standard-20261201"] = normalizeConfig(standard20261201);
+// Issue #89 (experiment): the standard with carcasses that stay 300 or 1500 Ticks.
+for (const ticks of [300, 1500]) {
+  const withCarcass = structuredClone(phase19Configs["standard-20261201"]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  withCarcass.diet_gene.unified.carcass_ticks = ticks;
+  phase19Configs[`issue89-cr${ticks}`] = withCarcass;
+}
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
   herbivores: { ...stage4Baseline.herbivores, hungry_color_recheck_enabled: true },
@@ -257,7 +269,7 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  // The Stage 4 batch did not enable optional soil germination, and neither do the Issue #85
  // candidates or the 2026-12-01 standard (diet_goal runs them without it).
  const stage4 = condition.startsWith("stage4-") || condition.startsWith("issue85-")
-   || condition === "standard-20261201";
+   || condition.startsWith("issue89-") || condition === "standard-20261201";
 
  const previous = simulation;
  try {
@@ -352,7 +364,7 @@ function render(){
     carnivore: JSON.parse(simulation.carnivore_snapshot_json()),
   }, simulation.map_entity_ids(), activeConfig.world,
     (index, generation) => simulation.inspect_entity_json(index, generation),
-    shapes);
+    shapes, JSON.parse(simulation.carcass_snapshot_json()) as number[][]);
   renderMs = performance.now() - renderStart;
   const tick = Number(simulation.tick_count());
   if (tick !== priorTick) {
