@@ -1,4 +1,4 @@
-{"name":"unified-s2-ab","check":true,
- "builds":[{"id":"u","sha":"d6f0de61498506401218ead4cc22b0468f091a1d","example":"diet_goal"}],
- "runs":[{"build":"u","arms":["DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_CA50_CT70","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_CA50_CT70"],
+{"name":"unified-c1","check":true,
+ "builds":[{"id":"u","sha":"4bf6fc1df3854d966a6adcb992e46c8eb4f45d9e","example":"diet_goal"}],
+ "runs":[{"build":"u","arms":["std","DE_H20_M15_K50_RK","DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL"],
           "seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
