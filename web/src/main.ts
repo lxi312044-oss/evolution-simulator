@@ -37,6 +37,7 @@ import p35genetic from "../../config/phase06235-genetic.json";
 import unifiedU1 from "../../config/issue85-unified-u1.json";
 import unifiedU2 from "../../config/issue85-unified-u2.json";
 import unifiedU3 from "../../config/issue85-unified-u3.json";
+import standard20261201 from "../../config/standard-20261201.json";
 import "./style.css";
 import { resizeField } from "./field";
 import { creatureShape, drawCreature } from "./sprites";
@@ -69,7 +70,8 @@ let stopAt = 0;
 let interval = 100;
 let reference: {config: Config; condition: string} | undefined;
 const playNames: Record<string, string> = {
-  "stage4-standard": "肉食は草食から生まれる（標準）",
+  "standard-20261201": "標準：一つの体・食性のグラデーション（端をつなぐ）",
+  "stage4-standard": "前の標準：肉食は草食から生まれる",
   [defaultWebPreset]: "無毒の緑から始まる世界",
   "standard-toxin": "通常毒",
   "stage4-fixed-candidate": "色を覚える捕食者",
@@ -84,6 +86,7 @@ const playNotes: Record<string, string> = {
   "stage4-fixed-candidate": "色を手掛かりに餌を選ぶ草食と、被毒経験を覚える肉食を観察します。",
   "stage4-fixed-baseline": "色と毒性が部分的に対応する草原で、草食の餌選びを観察します。",
   "stage4-standard": "肉食は最初はいません。どの動物も食性の値（0＝草食〜1＝肉食）を持ち、子は親の値を少し変えて受け継ぎます。子の値が0.5以上なら肉食、0.5未満なら草食として生まれ、肉食から草食に戻ることもあります。境目に近い個体ほど食べ物から得られる量が減ります。草食は肉食を見た場所をしばらく覚えて十分離れるまで逃げ、空腹で恐れの低い個体ほど危険でも植物へ向かいます。植物の色は子に受け継がれながら少しずつ変わり、ごくまれに毒の有無も変わります。草食には毒を作る個体と作らない個体がいて（子の2%で入れ替わる）、肉食は食べた後の被毒経験から草食の色を覚えて避けます（40×40、Seed 90006）。",
+  "standard-20261201": "2026-12-01 からの標準です（Issue #85 の候補U3を、マップの端をつないだ世界で。Issue #87）。全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます（学習400倍）。毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異は大きめです。右端の先は左端、下端の先は上端につながっています（40×40、Seed 90006）。",
   "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
   "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
   "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
@@ -142,6 +145,7 @@ phase19Configs["stage4-standard"] = normalizeConfig(stage4Standard);
 phase19Configs["issue85-u1"] = normalizeConfig(unifiedU1);
 phase19Configs["issue85-u2"] = normalizeConfig(unifiedU2);
 phase19Configs["issue85-u3"] = normalizeConfig(unifiedU3);
+phase19Configs["standard-20261201"] = normalizeConfig(standard20261201);
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
   herbivores: { ...stage4Baseline.herbivores, hungry_color_recheck_enabled: true },
@@ -250,8 +254,10 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  if (!Number.isSafeInteger(nextConfig.seed) || nextConfig.seed < 0)
    throw new Error("seedは0以上の安全な整数で指定してください");
  const next=new Simulation(JSON.stringify(nextConfig));
- const stage4 = condition.startsWith("stage4-");
- // The Stage 4 batch did not enable optional soil germination.
+ // The Stage 4 batch did not enable optional soil germination, and neither do the Issue #85
+ // candidates or the 2026-12-01 standard (diet_goal runs them without it).
+ const stage4 = condition.startsWith("stage4-") || condition.startsWith("issue85-")
+   || condition === "standard-20261201";
 
  const previous = simulation;
  try {
@@ -273,7 +279,11 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  el("pending").textContent="編集中の設定は実行中の設定と一致しています";
  el("settings-error").textContent="";
  el("running-config").textContent=`実行中 · Seed ${nextConfig.seed} · 植物毒 ${nextConfig.toxin.enabled ? "ON" : "OFF"}`;
- el("phase19-active").textContent=(playNames[condition] ?? condition)+(wraps(nextConfig)?"・端をつなぐ（Issue #87）":"");
+ // Issue #87: say so when the edges differ from the preset's own setting.
+ const preset = phase19Configs[condition];
+ const edges = preset && wraps(preset) !== wraps(nextConfig)
+   ? (wraps(nextConfig) ? "・端をつなぐ（Issue #87）" : "・端をつながない") : "";
+ el("phase19-active").textContent=(playNames[condition] ?? condition)+edges;
  el("preset-note").textContent=playNotes[condition] ?? "";
  render();
  if(dev) status.textContent=`設定適用完了 — Seed ${nextConfig.seed} / 肉食動物初期 ${nextConfig.initial_population.carnivores} / 持続探索 ${nextConfig.carnivores.persistent_search_enabled}`;
@@ -493,9 +503,13 @@ async function main(){
   }
   conditionSelect.value = requested && Object.hasOwn(phase19Configs, requested) ? requested : startupWebPreset;
   // Issue #87: ?wrap=1 or the checkbox makes the opposite edges of the world meet.
+  // The checkbox starts from the preset's own setting (the 2026-12-01 standard wraps);
+  // ?wrap=1 or ?wrap=0 overrides it.
   const wrapBox = el("wrap-edges") as HTMLInputElement;
-  wrapBox.checked = new URLSearchParams(location.search).get("wrap") === "1";
-  conditionSelect.onchange=()=>{
+  const wrapParam = new URLSearchParams(location.search).get("wrap");
+  wrapBox.checked = wrapParam === null ? wraps(phase19Configs[conditionSelect.value]) : wrapParam === "1";
+  // Install the chosen preset with the checkbox as it is.
+  const applyPreset=()=>{
     try{
       const next=withWrap(phase19Configs[conditionSelect.value], wrapBox.checked);
       installConfig(next,conditionSelect.value);
@@ -503,18 +517,23 @@ async function main(){
       showConfigInControls(next);
       const url = new URL(location.href);
       url.searchParams.set("preset",conditionSelect.value);
-      if (wrapBox.checked) url.searchParams.set("wrap","1");
-      else url.searchParams.delete("wrap");
+      if (wrapBox.checked === wraps(phase19Configs[conditionSelect.value])) url.searchParams.delete("wrap");
+      else url.searchParams.set("wrap", wrapBox.checked ? "1" : "0");
       history.replaceState(null,"",url);
       updateLinks();
     }catch(e){status.textContent=`条件変更エラー: ${String(e)}`;}
+  };
+  // A new preset starts from its own setting for the edges; the checkbox changes only that.
+  conditionSelect.onchange=()=>{
+    wrapBox.checked = wraps(phase19Configs[conditionSelect.value]);
+    applyPreset();
   };
   // 起動時はDOMのフォーム値を読まない。Firefoxのフォーム復元や空欄の影響を受けず、
   // バッチと同じ検証用JSONを直接Rust/WASMへ渡す。
   const updateLinks = () => {
     for (const mode of ["play", "dev"]) (el(mode+"-link") as HTMLAnchorElement).href = "/" + mode + location.search;
   };
-  wrapBox.onchange = () => conditionSelect.dispatchEvent(new Event("change"));
+  wrapBox.onchange = applyPreset;
   baseline = withWrap(phase19Configs[conditionSelect.value], wrapBox.checked);
   installConfig(baseline, conditionSelect.value);
   showConfigInControls(baseline);

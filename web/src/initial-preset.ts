@@ -1,6 +1,7 @@
 export const defaultWebPreset = "green-founders";
 /** Preset used when no `?preset=` is given (decided 2026-11-19, Issue #11). */
-export const startupWebPreset = "stage4-standard";
+// Issue #87 (2026-12-01): the standard is the one-body U3 with the edges of the map meeting.
+export const startupWebPreset = "standard-20261201";
 
 export function greenFounderPreset<T extends {
   plants: object;

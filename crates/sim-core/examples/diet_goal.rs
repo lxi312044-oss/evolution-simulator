@@ -20,18 +20,34 @@
 //! carnivores), UC<n> its bite cooldown in Ticks.
 //! Issue #87 stage 0: the last columns (`wall_*`) observe the walls of the world.
 //! Issue #87 stage 1: WR the opposite edges meet instead of being walls (`world.wrap`).
+//! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
+//! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
     SimulationConfig, World,
 };
 
+/// The standard chosen on 2026-12-01 (Issue #87): U3 of Issue #85 with `world.wrap`.
+const STD1201: &str =
+    "DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_PR20_CP20_CS20_WR";
+
 fn config_for(arm: &str) -> SimulationConfig {
     let mut c: SimulationConfig = serde_json::from_str(include_str!(
         "../../../config/stage4-standard-20261120.json"
     ))
     .unwrap();
-    for token in arm.split('_') {
+    let tokens: Vec<&str> = arm
+        .split('_')
+        .flat_map(|t| {
+            if t == "STD1201" {
+                STD1201.split('_').collect()
+            } else {
+                vec![t]
+            }
+        })
+        .collect();
+    for token in tokens {
         let percent = |t: &str| -> f64 {
             let n: u32 = t[1..].parse().unwrap_or_else(|_| panic!("bad token {t}"));
             f64::from(n) / 100.
