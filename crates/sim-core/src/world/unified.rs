@@ -387,6 +387,7 @@ impl World {
     ) -> Option<(f32, f32, f32)> {
         let own = *self.unified.values.get(i)?;
         let b = &self.unified;
+        let geo = self.geometry();
         self.unified_near(x, y)
             .filter(|&j| {
                 j != i
@@ -401,7 +402,7 @@ impl World {
                 if p.hp <= 0. {
                     return None;
                 }
-                let (dx, dy) = self.geometry().delta(p.x, p.y, x, y);
+                let (dx, dy) = geo.delta(p.x, p.y, x, y);
                 let d2 = dx * dx + dy * dy;
                 (d2 < radius * radius).then_some((d2, dx, dy))
             })
@@ -447,10 +448,12 @@ impl World {
             }
             self.unified.chasing.remove(&id);
         }
+        // Issue #87 stage 1: a copy, so that the closure borrows only the animals.
+        let geo = self.geometry();
         let by_distance = |a: &usize, b: &usize| {
             let d = |j: usize| {
                 let p = &self.animals.items[j];
-                self.geometry().dist2(x, y, p.x, p.y)
+                geo.dist2(x, y, p.x, p.y)
             };
             d(*a).total_cmp(&d(*b)).then(a.cmp(b))
         };
