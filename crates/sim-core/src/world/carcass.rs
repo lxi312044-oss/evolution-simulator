@@ -341,6 +341,9 @@ impl World {
         self.carcasses.meals[usize::from(!toxic)] += 1;
         self.carcasses.eaten_n += kept_n;
         self.carcasses.eaten_e += kept_e;
+        // Issue #90 stage 3 (observation): carcass energy by the eater's diet class.
+        let class = super::unified::why_class(self.diet_value(hunter_id, false).unwrap_or(0.));
+        self.unified.debug.carcass_energy_by_class[class] += kept_e;
         if !u.prey_toxins || n <= 0. || n_before <= 0. {
             return Ok(());
         }

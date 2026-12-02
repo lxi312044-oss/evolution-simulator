@@ -82,6 +82,8 @@ pub struct UnifiedDebug {
     /// class (`why_class`).
     pub plant_energy_by_class: [f64; 4],
     pub meat_energy_by_class: [f64; 4],
+    /// Issue #90 stage 3 (observation): energy kept from carcasses, by diet class.
+    pub carcass_energy_by_class: [f64; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.

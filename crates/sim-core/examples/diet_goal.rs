@@ -422,8 +422,9 @@ fn header() -> String {
     for c in 0..4 {
         h.extend(["lo", "mid", "hi"].map(|b| format!("plant_reserve_d{c}_{b}")));
     }
-    // Issue #90 stage 1 (observation): energy kept from plants and live prey by diet class.
-    for what in ["plant_e", "meat_e"] {
+    // Issue #90 stages 1 and 3 (observation): energy kept from plants, live prey and carcasses
+    // by diet class.
+    for what in ["plant_e", "meat_e", "carcass_e"] {
         h.extend((0..4).map(|c| format!("{what}_d{c}")));
     }
     h.join(",")
@@ -611,6 +612,7 @@ fn main() {
                 .plant_energy_by_class
                 .iter()
                 .chain(&u.meat_energy_by_class)
+                .chain(&u.carcass_energy_by_class)
             {
                 row.push(format!("{e:.4}"));
             }
