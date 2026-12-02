@@ -33,6 +33,8 @@
 //! STD1202 stands for the standard chosen on 2026-12-02 (Issue #91): STD1201 with fear only of
 //! stronger hunters, hunt-first from diet 0.5, carcasses for 1500 Ticks and chasing 1.4 times
 //! faster, the same as config/standard-20261202.json.
+//! STD1203 stands for the standard chosen on 2026-12-03 (Issue #92): STD1202 with the toxic
+//! plant bonus 0.5 from resistance 0.5, the same as config/standard-20261203.json.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
@@ -46,6 +48,9 @@ const STD1201: &str =
 /// The standard chosen on 2026-12-02 (Issue #91): FHCA of stage 3 (STD1201 with these tokens).
 const STD1202_EXTRA: &str = "FS_HF50_CR1500_CH140";
 
+/// The standard chosen on 2026-12-03 (Issue #92): P50 of stage 3 (STD1202 with these tokens).
+const STD1203_EXTRA: &str = "TP50_TR50";
+
 fn config_for(arm: &str) -> SimulationConfig {
     let mut c: SimulationConfig = serde_json::from_str(include_str!(
         "../../../config/stage4-standard-20261120.json"
@@ -58,6 +63,9 @@ fn config_for(arm: &str) -> SimulationConfig {
                 STD1201.split('_').collect()
             } else if t == "STD1202" {
                 STD1201.split('_').chain(STD1202_EXTRA.split('_')).collect()
+            } else if t == "STD1203" {
+                let std1202 = STD1201.split('_').chain(STD1202_EXTRA.split('_'));
+                std1202.chain(STD1203_EXTRA.split('_')).collect()
             } else {
                 vec![t]
             }
