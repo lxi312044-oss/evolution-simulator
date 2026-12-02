@@ -760,3 +760,36 @@ fn class_counts_add_up_to_the_totals() {
         assert!(d.chase_catchable[c] <= d.chase_starts[c]);
     }
 }
+
+/// Issue #91 (opt-in): with `fear_only_stronger`, a hunting stranger with a lower diet value is
+/// no threat; one with a higher value still is. Off by default and not written into the config.
+#[test]
+fn fear_only_stronger_ignores_lower_hunters() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("fear_only_stronger"));
+    let threat = |only_stronger: bool, high_hunts: bool| {
+        let mut w = fixture_1b(|c| {
+            let u = unified_mut(c);
+            u.prey_non_kin = true;
+            u.fear_only_stronger = only_stronger;
+        });
+        // Index 0 is the 0.95 animal, index 1 the 0.05 animal, 3 apart.
+        let (high, low) = (w.animals.items[0].id, w.animals.items[1].id);
+        let (hunter, watcher) = if high_hunts { (high, 1) } else { (low, 0) };
+        let prey = if high_hunts { low } else { high };
+        w.unified_set_chase_for_test(hunter, prey);
+        w.unified_begin_tick();
+        let u = w.unified_settings().unwrap();
+        let (x, y) = (w.animals.items[watcher].x, w.animals.items[watcher].y);
+        w.unified_threat(watcher, x, y, 55., &u).is_some()
+    };
+    assert!(
+        threat(false, false),
+        "without the setting, the 0.95 animal fears the 0.05 one"
+    );
+    assert!(!threat(true, false), "with it, a lower hunter is no threat");
+    assert!(
+        threat(false, true) && threat(true, true),
+        "a higher hunter is a threat either way"
+    );
+}

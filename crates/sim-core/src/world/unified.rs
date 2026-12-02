@@ -269,6 +269,12 @@ impl World {
         book.cell_h = cell_h;
     }
 
+    /// Test helper: make `hunter` chase `prey`.
+    #[cfg(test)]
+    pub(super) fn unified_set_chase_for_test(&mut self, hunter: EntityId, prey: EntityId) {
+        self.unified.chasing.insert(hunter, prey);
+    }
+
     /// Test helper: record a parent directly.
     #[cfg(test)]
     pub(super) fn unified_set_parent_for_test(&mut self, child: EntityId, parent: EntityId) {
@@ -463,7 +469,8 @@ impl World {
 
     /// Nearest living animal at least `prey_margin` higher than animal `i` within `radius`,
     /// as (distance^2, dx, dy) pointing away from it, like the carnivore threat, and its index
-    /// (Issue #91 stage 0, observation).
+    /// (Issue #91 stage 0, observation). With `prey_non_kin` or `prey_other_species`: the
+    /// nearest hunting stranger instead (with `fear_only_stronger`, one at least as high).
     pub(super) fn unified_threat(
         &self,
         i: usize,
@@ -479,7 +486,10 @@ impl World {
             .filter(|&j| {
                 j != i
                     && if u.prey_other_species || u.prey_non_kin {
-                        b.hunting[j] && self.unified_strangers(i, j, u)
+                        b.hunting[j]
+                            && self.unified_strangers(i, j, u)
+                            // Issue #91 (opt-in): not those with a lower diet value.
+                            && (!u.fear_only_stronger || b.values[j] >= own)
                     } else {
                         b.values[j] >= own + u.prey_margin
                     }

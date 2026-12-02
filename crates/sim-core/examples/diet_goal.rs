@@ -23,6 +23,8 @@
 //! Issue #89: CR<n> dead bodies stay n Ticks as carcasses that hunters eat (needs UN<n>).
 //! Issue #90: HF<n> animals with diet value n/100 and above set plants aside while their
 //! reserve fraction is 0.3 or more (HR<n>: n/100 instead) and look for prey (needs UN<n>).
+//! Issue #91: FS animals fear only hunting strangers with a diet value at least their own
+//! (needs UN<n> and KN or KS).
 //! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
 //! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
@@ -74,6 +76,11 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "CR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("CR<n> needs UN<n>").carcass_ticks = t[2..].parse().unwrap();
+            }
+            // Issue #91: FS fear only hunting strangers at least as high in diet value.
+            "FS" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("FS needs UN<n>").fear_only_stronger = true;
             }
             // Issue #90: HF<n> hunters from diet value n/100 set plants aside while the reserve
             // fraction is 0.3 or more; HR<n> sets that reserve fraction to n/100 (needs UN<n>).

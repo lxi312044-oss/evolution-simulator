@@ -163,6 +163,11 @@ pub struct UnifiedBodySettings {
     /// hunger measure of the color memory) below which those animals go to plants (0..1).
     #[serde(skip_serializing_if = "is_zero_f64")]
     pub hunt_first_reserve: f64,
+    /// Issue #91 (opt-in): with `prey_non_kin` or `prey_other_species`, an animal fears only
+    /// hunting strangers whose diet value is at least its own, not those below it. Its
+    /// remembered danger comes only from those it fears.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fear_only_stronger: bool,
 }
 
 impl Default for UnifiedBodySettings {
@@ -184,6 +189,7 @@ impl Default for UnifiedBodySettings {
             carcass_ticks: 0,
             hunt_first_diet: 0.,
             hunt_first_reserve: 0.,
+            fear_only_stronger: false,
         }
     }
 }
