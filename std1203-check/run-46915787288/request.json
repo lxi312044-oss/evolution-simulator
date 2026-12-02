@@ -1,0 +1,3 @@
+{"name":"std1203-check","check":true,
+ "builds":[{"id":"s","sha":"25d1b56e08ee4fbda9fc16a7e9ba6ad0268b6cf2","example":"diet_goal"}],
+ "runs":[{"build":"s","arms":["STD1203"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":5000,"extra":["500"]}]}
