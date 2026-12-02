@@ -172,6 +172,12 @@ impl World {
             self.ledger
                 .dissipate_heat(&mut self.resources, reserve, basal.min(current))
                 .map_err(|e| format!("herbivore metabolism: {e:?}"))?;
+            // Issue #93 stage 0 (observation): energy spent by diet class.
+            self.unified_note_cost(
+                self.animals.items[i].id,
+                super::unified::COST_BASAL,
+                basal.min(current),
+            );
             self.record_energy(
                 self.animals.items[i].id,
                 "basal",
@@ -590,7 +596,24 @@ impl World {
                 // Issue #92 stage 0 (observation): resistance of the animal.
                 let genes = &self.animals.items[i].genes;
                 let resistance = [genes.toxin_resistance, genes.typed_resistance[1]];
+                // Issue #93 stage 0 (observation): body and state of the animal.
+                let a = &self.animals.items[i];
+                let stomach_n = self.resources.nutrient_balance(a.stomach).unwrap_or(0.);
+                let state = [
+                    f64::from(a.genes.adult_max_hp),
+                    f64::from(a.genes.speed),
+                    f64::from(a.genes.vision),
+                    f64::from(a.genes.aggression),
+                    f64::from(a.genes.fear),
+                    f64::from(a.age),
+                    risk_reserve_fraction,
+                    stomach_n / h.stomach_capacity_n,
+                    f64::from(a.hp / a.genes.adult_max_hp),
+                ];
                 let d = &mut self.unified.debug;
+                for (sum, x) in d.state_sum[class].iter_mut().zip(state) {
+                    *sum += x;
+                }
                 d.chase_fled[class] += u64::from(fled_chase);
                 for (sum, r) in d.resistance_sum[class].iter_mut().zip(resistance) {
                     *sum += f64::from(r);
@@ -662,6 +685,11 @@ impl World {
       format!("movement tick={} animal={:?} reserve={:?} balance={:.17} charge={:.17} cost_per_unit={:.17} distance={:.9}: {e:?}",
        self.tick,self.animals.items[i].id,reserve,energy,charge,movement_cost,traveled)
      )?;
+                    self.unified_note_cost(
+                        self.animals.items[i].id,
+                        super::unified::COST_MOVE,
+                        charge,
+                    );
                 }
                 self.record_energy(
                     self.animals.items[i].id,
@@ -1226,6 +1254,11 @@ impl World {
                     );
                     self.diagnostics.resistance_energy_cost_total += cost;
                     self.animals.items[i].lifetime_resistance_cost += cost;
+                    self.unified_note_cost(
+                        self.animals.items[i].id,
+                        super::unified::COST_RESIST,
+                        cost,
+                    );
                 }
             }
             if health_observed {
@@ -1458,7 +1491,17 @@ impl World {
         let capacity = self.config.world.max_living_entities as usize;
         let plants = self.plants.items.len();
         let mut cutoff = None;
+        // Issue #93 stage 0 (observation): reproduction gates by diet class.
+        use super::unified::{note_gate, GATE_CAPACITY};
+        let observe = super::unified::observing(&self.config);
+        let class_of = |w: &World, k: usize| {
+            observe.then(|| {
+                let id = w.animals.items[k].id;
+                super::unified::why_class(w.diet_value(id, false).unwrap_or(0.))
+            })
+        };
         for i in 0..parents {
+            let class = class_of(&*self, i);
             if cutoff.is_none()
                 && plants + self.animals.items.len() + self.carnivores.len() >= capacity
             {
@@ -1467,6 +1510,10 @@ impl World {
                     trace.observe_reproduction
                         && (trace.window.0..=trace.window.1).contains(&self.tick)
                 }) {
+                    for k in i..parents {
+                        let c = class_of(&*self, k);
+                        note_gate(&mut self.unified.debug, c, GATE_CAPACITY);
+                    }
                     break;
                 }
                 cutoff = Some(i);
@@ -1477,6 +1524,7 @@ impl World {
                 .as_ref()
                 .is_some_and(|trace| trace.watches_reproduction(self.tick, a.id));
             if cutoff.is_some() && !watched {
+                note_gate(&mut self.unified.debug, class, GATE_CAPACITY);
                 continue;
             }
             let e = self.resources.energy_balance(a.reserve).unwrap_or(0.);
@@ -1623,20 +1671,28 @@ impl World {
             }
             if a.age < h.reproduction_min_age {
                 self.diagnostics.phase20_repro_age_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_AGE);
                 continue;
             }
             if a.reproduction_cooldown > 0 {
                 self.diagnostics.phase20_repro_cooldown_blocked += 1;
+                note_gate(
+                    &mut self.unified.debug,
+                    class,
+                    super::unified::GATE_COOLDOWN,
+                );
                 continue;
             }
             if a.hp < a.genes.adult_max_hp * h.reproduction_min_hp_fraction {
                 self.diagnostics.phase20_repro_hp_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_HP);
                 continue;
             }
             let energy_max = a.genes.adult_max_hp as f64 * h.max_energy_per_hp;
             let energy = self.resources.energy_balance(a.reserve).unwrap_or(0.);
             if energy < energy_max * h.reproduction_min_energy_fraction {
                 self.diagnostics.phase20_repro_energy_gate_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_ENERGY);
                 continue;
             }
             if h.satiety_reproduction_enabled
@@ -1644,6 +1700,7 @@ impl World {
             {
                 self.diagnostics.herbivore_reproduction_satiety_blocked += 1;
                 self.diagnostics.phase20_repro_satiety_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_SATIETY);
                 continue;
             }
             if h.resource_dependent_reproduction {
@@ -1654,6 +1711,10 @@ impl World {
                     h.reproduction_food_radius,
                 );
                 let chance = (local_plants as f32 / h.reproduction_food_target as f32).min(1.);
+                if let Some(c) = class {
+                    self.unified.debug.repro_food_chance[c] += f64::from(chance);
+                    self.unified.debug.repro_food_draws[c] += 1;
+                }
                 let failed = self.rng.unit() >= chance;
                 if watched {
                     self.health_trace.as_mut().unwrap().record_reproduction(
@@ -1670,6 +1731,7 @@ impl World {
                     }
                     self.diagnostics.herbivore_reproduction_food_blocked += 1;
                     self.diagnostics.phase20_repro_food_blocked += 1;
+                    note_gate(&mut self.unified.debug, class, super::unified::GATE_FOOD);
                     continue;
                 }
             }
@@ -1679,18 +1741,30 @@ impl World {
             if body_n < h.offspring_body_nutrients {
                 self.diagnostics.herbivore_reproduction_resource_blocked += 1;
                 self.diagnostics.phase20_repro_body_n_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_BODY_N);
                 continue;
             }
             if reserve_n < h.offspring_reserve_nutrients {
                 self.diagnostics.herbivore_reproduction_resource_blocked += 1;
                 self.diagnostics.phase20_repro_reserve_n_blocked += 1;
+                note_gate(
+                    &mut self.unified.debug,
+                    class,
+                    super::unified::GATE_RESERVE_N,
+                );
                 continue;
             }
             if energy < h.offspring_energy + h.reproduction_work_energy {
                 self.diagnostics.herbivore_reproduction_resource_blocked += 1;
                 self.diagnostics.phase20_repro_transfer_e_blocked += 1;
+                note_gate(
+                    &mut self.unified.debug,
+                    class,
+                    super::unified::GATE_TRANSFER_E,
+                );
                 continue;
             }
+            note_gate(&mut self.unified.debug, class, super::unified::GATE_BORN);
             let parent_id = self.animals.items[i].id;
             let (px, py, genes, body_src, reserve_src, max_age) = {
                 let a = &self.animals.items[i];
@@ -1846,6 +1920,11 @@ impl World {
                 before_work,
                 -h.offspring_energy,
             );
+            self.unified_note_cost(
+                parent_id,
+                super::unified::COST_OFFSPRING,
+                h.offspring_energy,
+            );
             self.ledger
                 .dissipate_heat(&mut self.resources, reserve_src, h.reproduction_work_energy)
                 .map_err(|e| format!("reproduction work: {e:?}"))?;
@@ -1855,6 +1934,11 @@ impl World {
                 before_work,
                 self.resources.energy_balance(reserve_src).unwrap_or(0.),
                 -h.reproduction_work_energy,
+            );
+            self.unified_note_cost(
+                parent_id,
+                super::unified::COST_WORK,
+                h.reproduction_work_energy,
             );
             self.animals.items[i].reproduction_cooldown = h.reproduction_cooldown_ticks;
             let id = self.entities.spawn()?;

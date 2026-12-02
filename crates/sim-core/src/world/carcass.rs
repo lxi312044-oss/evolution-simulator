@@ -35,6 +35,8 @@ impl World {
         // Issue #91 stage 0 (observation): deaths by diet class.
         let class = super::unified::why_class(self.diet_value(id, false).unwrap_or(0.));
         self.unified.debug.deaths_by_class[class][cause] += 1;
+        // Issue #93 stage 0 (observation): age at death by diet class.
+        self.unified.debug.death_age_sum[class] += u64::from(self.animals.items[i].age);
         toxic
     }
 }

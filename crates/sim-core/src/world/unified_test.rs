@@ -763,6 +763,32 @@ fn class_counts_add_up_to_the_totals() {
     }
 }
 
+/// Issue #93 stage 0 (observation): the new counters agree with totals kept elsewhere: the basal
+/// energy, the births, the energy given to offspring, and the body summed over animal-ticks.
+#[test]
+fn carnivore_counters_agree_with_the_totals() {
+    use super::unified::{COST_BASAL, COST_OFFSPRING, GATE_BORN};
+    let mut cfg = config(0.3);
+    cfg.herbivores.reproduction_enabled = true;
+    let mut w = World::new(cfg).unwrap();
+    w.step(200).unwrap();
+    let d = &w.unified.debug;
+    let basal: f64 = d.cost_by_class.iter().map(|c| c[COST_BASAL]).sum();
+    assert!(basal > 0., "no basal energy was counted");
+    let kept = w.diagnostics.herbivore_basal_e;
+    assert!((basal - kept).abs() <= 1e-9 * kept, "{basal} vs {kept}");
+    let checks: u64 = d.repro_gate.iter().flatten().sum();
+    assert!(checks > 0, "no reproduction check was counted");
+    let born: u64 = d.repro_gate.iter().map(|g| g[GATE_BORN]).sum();
+    assert_eq!(born, d.births_by_class.iter().flatten().sum::<u64>());
+    let given: f64 = d.cost_by_class.iter().map(|c| c[COST_OFFSPRING]).sum();
+    let expected = born as f64 * w.config.herbivores.offspring_energy;
+    assert!((given - expected).abs() <= 1e-9 * expected.max(1.));
+    let ticks: u64 = d.why.iter().flatten().sum();
+    let hp: f64 = d.state_sum.iter().map(|s| s[0]).sum();
+    assert!(ticks > 0 && (20. ..=200.).contains(&(hp / ticks as f64)));
+}
+
 /// Issue #91 (opt-in): with `fear_only_stronger`, a hunting stranger with a lower diet value is
 /// no threat; one with a higher value still is. Off by default and not written into the config.
 #[test]

@@ -266,6 +266,12 @@ impl World {
                 .dissipate_heat(&mut self.resources, animal.reserve, cost)
                 .map_err(|e| format!("herbivore toxin production: {e:?}"))?;
             self.animal_toxins.production_energy += cost;
+            // Issue #93 stage 0 (observation): energy spent by diet class.
+            if cost > 0. && super::unified::observing(&self.config) {
+                let value = self.diet_value(animal.id, false).unwrap_or(0.);
+                let class = super::unified::why_class(value);
+                self.unified.debug.cost_by_class[class][super::unified::COST_TOXIN] += cost;
+            }
             for (total, amount) in self.animal_toxins.produced.iter_mut().zip(units) {
                 *total += amount;
             }

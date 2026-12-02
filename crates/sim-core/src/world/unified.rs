@@ -120,6 +120,20 @@ pub struct UnifiedDebug {
     /// food was toxic and the eater resistant, by diet class (0 when the bonus is off).
     pub toxic_bonus_n: [f64; 4],
     pub toxic_bonus_e: [f64; 4],
+    /// Issue #93 stage 0 (observation): energy spent by diet class and by kind (`COST_*`).
+    pub cost_by_class: [[f64; COST_COUNT]; 4],
+    /// Issue #93 stage 0: reproduction checks by diet class and by the first gate that stopped
+    /// them, or a birth (`GATE_*`).
+    pub repro_gate: [[u64; GATE_COUNT]; 4],
+    /// Issue #93 stage 0: sum of the local-plant birth chance, and how many times it was drawn,
+    /// by diet class.
+    pub repro_food_chance: [f64; 4],
+    pub repro_food_draws: [u64; 4],
+    /// Issue #93 stage 0: sum of the ages at death, by diet class.
+    pub death_age_sum: [u64; 4],
+    /// Issue #93 stage 0: sums of body and state over the animal-ticks of each diet class
+    /// (`STATE_*`; divide by those ticks for the mean).
+    pub state_sum: [[f64; STATE_COUNT]; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -140,6 +154,65 @@ pub const WHY_GRAZE: usize = 6;
 /// Without `optimal_foraging`: the draw against the diet value said no.
 pub const WHY_DRAW: usize = 7;
 pub const WHY_COUNT: usize = 8;
+
+/// Issue #93 stage 0 (observation): kinds of energy an animal spends.
+/// Basal metabolism.
+pub const COST_BASAL: usize = 0;
+/// Movement.
+pub const COST_MOVE: usize = 1;
+/// Upkeep of fangs and muscles (`attack_upkeep_per_tick`).
+pub const COST_ATTACK: usize = 2;
+/// Upkeep of toxin resistance.
+pub const COST_RESIST: usize = 3;
+/// Making toxin.
+pub const COST_TOXIN: usize = 4;
+/// Injury from a counterattacking prey.
+pub const COST_INJURY: usize = 5;
+/// Energy given to an offspring.
+pub const COST_OFFSPRING: usize = 6;
+/// Work of giving birth.
+pub const COST_WORK: usize = 7;
+pub const COST_COUNT: usize = 8;
+
+/// Issue #93 stage 0 (observation): the first reproduction gate that stopped an animal, in
+/// the order checked, or a birth.
+/// The world holds as many living things as it may.
+pub const GATE_CAPACITY: usize = 0;
+pub const GATE_AGE: usize = 1;
+pub const GATE_COOLDOWN: usize = 2;
+pub const GATE_HP: usize = 3;
+/// Reserve energy below the reproduction fraction.
+pub const GATE_ENERGY: usize = 4;
+/// Not well fed for long enough.
+pub const GATE_SATIETY: usize = 5;
+/// The draw against the local-plant chance failed.
+pub const GATE_FOOD: usize = 6;
+pub const GATE_BODY_N: usize = 7;
+pub const GATE_RESERVE_N: usize = 8;
+/// Too little energy to give the offspring and do the work.
+pub const GATE_TRANSFER_E: usize = 9;
+pub const GATE_BORN: usize = 10;
+pub const GATE_COUNT: usize = 11;
+
+/// Issue #93 stage 0 (observation): body and state summed over animal-ticks, in this order:
+/// the genes adult maximum HP, speed, vision, aggression and fear, then age, reserve fraction,
+/// stomach fullness (N over capacity) and HP fraction.
+pub const STATE_COUNT: usize = 9;
+
+/// Issue #93 stage 0 (observation): whether this world keeps the one-body counters.
+pub(super) fn observing(config: &crate::config::SimulationConfig) -> bool {
+    config
+        .diet_gene
+        .as_ref()
+        .is_some_and(|d| d.effects && d.unified.is_some())
+}
+
+/// Issue #93 stage 0: count a reproduction check of diet class `class` stopped at `gate`.
+pub(super) fn note_gate(debug: &mut UnifiedDebug, class: Option<usize>, gate: usize) {
+    if let Some(c) = class {
+        debug.repro_gate[c][gate] += 1;
+    }
+}
 
 /// Issue #90 stage 0 (observation): diet class [below 0.3, 0.3 to below 0.5, 0.5 to below
 /// 0.7, 0.7 and above].
@@ -911,6 +984,14 @@ impl World {
         out
     }
 
+    /// Issue #93 stage 0 (observation): count `energy` spent by animal `id` as `kind`.
+    pub(super) fn unified_note_cost(&mut self, id: EntityId, kind: usize, energy: f64) {
+        if energy > 0. && observing(&self.config) {
+            let class = why_class(self.diet_value(id, false).unwrap_or(0.));
+            self.unified.debug.cost_by_class[class][kind] += energy;
+        }
+    }
+
     /// Pay animal `i`'s upkeep of fangs and muscles for this tick (stage 1b).
     pub(super) fn unified_upkeep(
         &mut self,
@@ -928,6 +1009,7 @@ impl World {
                 .dissipate_heat(&mut self.resources, reserve, paid)
                 .map_err(|e| format!("unified upkeep: {e:?}"))?;
             self.unified.debug.upkeep_energy += paid;
+            self.unified_note_cost(self.animals.items[i].id, COST_ATTACK, paid);
         }
         Ok(())
     }
@@ -1121,6 +1203,8 @@ impl World {
             }
             self.unified.debug.counterattacks += 1;
             self.unified.debug.counter_energy += injury;
+            // Issue #93 stage 0 (observation): the injury by the hunter's diet class.
+            self.unified.debug.cost_by_class[why_class(value)][COST_INJURY] += injury;
             // Issue #91 stage 1 (observation): the counterattack ended the chase.
             if self.unified.chasing.remove(&hunter_id).is_some() {
                 self.unified.debug.chase_end[why_class(value)][0] += 1;

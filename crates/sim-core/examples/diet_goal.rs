@@ -511,8 +511,62 @@ fn header() -> String {
     for what in ["tox_bonus_n", "tox_bonus_e"] {
         h.extend((0..4).map(|c| format!("{what}_d{c}")));
     }
+    // Issue #93 stage 0 (observation): energy spent by kind, reproduction gates, the
+    // local-plant birth chance, ages at death, and body and state sums, by diet class.
+    for c in 0..4 {
+        h.extend(COST_NAMES.map(|k| format!("cost_d{c}_{k}")));
+    }
+    for c in 0..4 {
+        h.extend(GATE_NAMES.map(|k| format!("gate_d{c}_{k}")));
+    }
+    for what in ["food_chance", "food_draws", "death_age"] {
+        h.extend((0..4).map(|c| format!("{what}_d{c}")));
+    }
+    for c in 0..4 {
+        h.extend(STATE_NAMES.map(|k| format!("state_d{c}_{k}")));
+    }
     h.join(",")
 }
+
+/// Issue #93 stage 0: column names of the `COST_*` kinds, in their order.
+const COST_NAMES: [&str; 8] = [
+    "basal",
+    "move",
+    "attack",
+    "resist",
+    "toxin",
+    "injury",
+    "offspring",
+    "work",
+];
+
+/// Issue #93 stage 0: column names of the `GATE_*` reproduction gates, in their order.
+const GATE_NAMES: [&str; 11] = [
+    "capacity",
+    "age",
+    "cooldown",
+    "hp",
+    "energy",
+    "satiety",
+    "food",
+    "body_n",
+    "reserve_n",
+    "transfer_e",
+    "born",
+];
+
+/// Issue #93 stage 0: column names of the `state_sum` entries, in their order.
+const STATE_NAMES: [&str; 9] = [
+    "hp_max",
+    "speed",
+    "vision",
+    "aggression",
+    "fear",
+    "age",
+    "reserve",
+    "stomach",
+    "hp",
+];
 
 /// Issue #90 stage 0: column names of the `WHY_*` reasons, in their order.
 const WHY_NAMES: [&str; 8] = [
@@ -716,6 +770,13 @@ fn main() {
             let sums = sums.chain(u.meat_toxic_e.iter().flatten());
             let sums = sums.chain(&u.toxic_bonus_n).chain(&u.toxic_bonus_e);
             row.extend(sums.map(|x| format!("{x:.4}")));
+            // Issue #93 stage 0 (observation).
+            row.extend(u.cost_by_class.iter().flatten().map(|x| format!("{x:.4}")));
+            row.extend(u.repro_gate.iter().flatten().map(|n| n.to_string()));
+            row.extend(u.repro_food_chance.iter().map(|x| format!("{x:.4}")));
+            row.extend(u.repro_food_draws.iter().map(|n| n.to_string()));
+            row.extend(u.death_age_sum.iter().map(|n| n.to_string()));
+            row.extend(u.state_sum.iter().flatten().map(|x| format!("{x:.4}")));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
