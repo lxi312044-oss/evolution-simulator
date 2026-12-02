@@ -1,0 +1,3 @@
+{"name":"hunt-first-s2","check":true,
+ "builds":[{"id":"h","sha":"8d61fba6aa86c98e41ce9a6adc349cf312730169","example":"diet_goal"}],
+ "runs":[{"build":"h","arms":["STD1201","STD1201_HF50","STD1201_HF70"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
