@@ -83,6 +83,9 @@ const playNames: Record<string, string> = {
   "issue90-hf50-cr1500": "標準＋狩り優先（食性0.5以上）＋死骸1500 Tick（実験）",
   "issue91-fs": "標準＋強い相手だけ怖がる（実験）",
   "issue91-fs-hf50": "標準＋強い相手だけ怖がる＋狩り優先（食性0.5以上、実験）",
+  "issue91-ch140": "標準＋追跡中は速く（1.4倍、実験）",
+  "issue91-fs-ch140": "標準＋強い相手だけ怖がる＋追跡中は速く（実験）",
+  "issue91-fhc-ch140": "標準＋強い相手だけ怖がる＋狩り優先＋死骸＋追跡中は速く（実験）",
   "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
   "issue85-u2": "一つの体 U2：学習400倍（実験）",
   "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
@@ -101,6 +104,9 @@ const playNotes: Record<string, string> = {
   "issue90-hf50-cr1500": "今の標準に、狩り優先（食性0.5以上）と死骸（1500 Tick）を足した世界です（Issue #90）。食性の値が0.5以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物か死骸を探します。動物が死ぬと、狩る側が食べられる死骸が1500 Tick残ります。",
   "issue91-fs": "今の標準で、動物が自分より食性の値が高い（同じも含む）狩る側だけを怖がる世界です（Issue #91）。自分より食性の低い相手が狩りをしていても逃げず、その相手を危険な場所として覚えることもありません。",
   "issue91-fs-hf50": "「強い相手だけ怖がる」に、狩り優先（食性0.5以上は、蓄えが3割以上あるあいだ植物へ向かわない）を足した世界です（Issue #91）。",
+  "issue91-ch140": "今の標準で、狩る側が獲物を追っているあいだだけ、自分の速さの1.4倍で動く世界です（Issue #91）。逃げる獲物も自分の速さの1.4倍で逃げるので、追いつけるかは速さの遺伝子で決まります。速く動いたぶん、移動のエネルギーも多く使います。",
+  "issue91-fs-ch140": "「強い相手だけ怖がる」に、「追跡中は速く（1.4倍）」を足した世界です（Issue #91）。",
+  "issue91-fhc-ch140": "「強い相手だけ怖がる」「狩り優先（食性0.5以上）」「死骸（1500 Tick）」「追跡中は速く（1.4倍）」をすべて足した世界です（Issue #91）。",
   "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
   "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
   "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
@@ -196,6 +202,20 @@ for (const [name, base] of [
   };
   fear.diet_gene.unified.fear_only_stronger = true;
   phase19Configs[name] = fear;
+}
+// Issue #91 stage 3 (experiment): hunters move 1.4 times their speed while chasing.
+for (const [name, base, fear, huntFirst] of [
+  ["issue91-ch140", "standard-20261201", false, false],
+  ["issue91-fs-ch140", "standard-20261201", true, false],
+  ["issue91-fhc-ch140", "issue90-hf50-cr1500", true, true],
+] as const) {
+  const chase = structuredClone(phase19Configs[base]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  chase.diet_gene.unified.chase_speed_multiplier = 1.4;
+  if (fear) chase.diet_gene.unified.fear_only_stronger = true;
+  if (huntFirst) chase.diet_gene.unified.hunt_first_diet = 0.5;
+  phase19Configs[name] = chase;
 }
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
