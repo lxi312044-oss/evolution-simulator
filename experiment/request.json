@@ -1,0 +1,4 @@
+{"name":"toxic-food-s4","check":true,
+ "builds":[{"id":"a","sha":"db89e760306d45d9c30b61919f7c7f14eadb04f7","example":"diet_goal"},{"id":"b","sha":"db89e760306d45d9c30b61919f7c7f14eadb04f7","example":"diet_goal"}],
+ "runs":[{"build":"a","arms":["STD1202_TP100_TR50","STD1202_TP50_TR60","STD1202_TP100_TM100_TR50"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":200000,"extra":["500"]},
+         {"build":"b","arms":["STD1202_TP100_TR50","STD1202_TP50_TR60","STD1202_TP100_TM100_TR50"],"seeds":[90009,90010,90011,90012,90013,90014,90015,90016],"ticks":200000,"extra":["500"]}]}
