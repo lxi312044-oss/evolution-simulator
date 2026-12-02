@@ -26,6 +26,8 @@
 //! Issue #91: FS animals fear only hunting strangers with a diet value at least their own
 //! (needs UN<n> and KN or KS).
 //! Issue #91: CH<n> hunters chasing prey move n/100 times their speed (needs UN<n>).
+//! Issue #92: TP<n> / TM<n> resistant eaters keep up to 1 + n/100 times more of toxic plants /
+//! prey and carcasses; TR<n> the bonus starts at resistance n/100.
 //! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
 //! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
 //! STD1202 stands for the standard chosen on 2026-12-02 (Issue #91): STD1201 with fear only of
@@ -85,6 +87,18 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "CR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("CR<n> needs UN<n>").carcass_ticks = t[2..].parse().unwrap();
+            }
+            // Issue #92: TP<n> / TM<n> toxic plant / meat bonus n/100; TR<n> its start.
+            t if t.len() > 2
+                && matches!(&t[..2], "TP" | "TM" | "TR")
+                && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                let n = f64::from(t[2..].parse::<u32>().unwrap()) / 100.;
+                match &t[..2] {
+                    "TP" => c.toxin.toxic_plant_bonus = n,
+                    "TM" => c.toxin.toxic_meat_bonus = n,
+                    _ => c.toxin.toxic_food_bonus_from = n,
+                }
             }
             // Issue #91: CH<n> hunters chasing prey move n/100 times their speed.
             t if t.len() > 2 && &t[..2] == "CH" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
@@ -485,6 +499,10 @@ fn header() -> String {
             h.extend(parts.map(|p| format!("{what}_d{c}_{p}")));
         }
     }
+    // Issue #92 (toxic food bonus): N and E kept beyond the usual share, by diet class.
+    for what in ["tox_bonus_n", "tox_bonus_e"] {
+        h.extend((0..4).map(|c| format!("{what}_d{c}")));
+    }
     h.join(",")
 }
 
@@ -688,6 +706,7 @@ fn main() {
             let sums = u.resistance_sum.iter().flatten();
             let sums = sums.chain(u.plant_eaten_n.iter().flatten());
             let sums = sums.chain(u.meat_toxic_e.iter().flatten());
+            let sums = sums.chain(&u.toxic_bonus_n).chain(&u.toxic_bonus_e);
             row.extend(sums.map(|x| format!("{x:.4}")));
             println!("{}", row.join(","));
         }

@@ -116,6 +116,10 @@ pub struct UnifiedDebug {
     pub plant_eaten_n: [[f64; 2]; 4],
     /// Issue #92 stage 0: energy kept from live prey by diet class [meals with toxin, without].
     pub meat_toxic_e: [[f64; 2]; 4],
+    /// Issue #92 (opt-in toxic food bonus): N and E kept beyond the usual share because the
+    /// food was toxic and the eater resistant, by diet class (0 when the bonus is off).
+    pub toxic_bonus_n: [f64; 4],
+    pub toxic_bonus_e: [f64; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -461,6 +465,30 @@ impl World {
             }
         }
         (0..n).flat_map(move |k| b.cells[ids[k]].iter().copied())
+    }
+
+    /// Issue #92 (opt-in): how strongly animal `i` exploits food carrying `loads` (by toxin
+    /// type): the load-weighted strength of its resistance to each type; 0 without toxin.
+    pub(super) fn toxic_food_strength_of(&self, i: usize, loads: &[f64; 16]) -> f64 {
+        let from = self.config.toxin.toxic_food_bonus_from;
+        let genes = &self.animals.items[i].genes;
+        let (mut sum, mut weight) = (0., 0.);
+        for (kind, &load) in loads.iter().enumerate() {
+            if load > 0. {
+                let r = if kind == 0 {
+                    genes.toxin_resistance
+                } else {
+                    genes.typed_resistance[kind]
+                };
+                sum += load * crate::toxin::toxic_food_strength(f64::from(r), from);
+                weight += load;
+            }
+        }
+        if weight > 0. {
+            sum / weight
+        } else {
+            0.
+        }
     }
 
     /// Issue #91 stage 1 (observation): whether animal `i` has a chase.
@@ -930,7 +958,17 @@ impl World {
             .as_ref()
             .map_or(1., |d| d.efficiency_exponent);
         let value = self.diet_value(hunter.id, false).unwrap_or(0.);
-        let factor = value.powf(k);
+        let base_factor = value.powf(k);
+        // Issue #92 (opt-in): a resistant hunter keeps more of a prey that carries toxin.
+        let tox = &self.config.toxin;
+        let factor = if tox.enabled && tox.toxic_meat_bonus > 0. {
+            let mut loads = prey.typed_load;
+            loads[0] = prey.toxin_load;
+            let s = self.toxic_food_strength_of(i, &loads);
+            (base_factor * (1. + tox.toxic_meat_bonus * s)).min(1.)
+        } else {
+            base_factor
+        };
         let level = diet_level(value);
         let class = why_class(value);
         let (stomach, reserve) = (hunter.stomach, hunter.reserve);
@@ -956,6 +994,9 @@ impl World {
             let e = e_want.min(w.resources.energy_balance(prey_reserve).unwrap_or(0.));
             let kept_n = (n * factor).min(free_n);
             let kept_e = (e * factor).min(free_e);
+            // Issue #92: what the toxic food bonus added (0 when it is off).
+            w.unified.debug.toxic_bonus_n[class] += kept_n - (n * base_factor).min(free_n);
+            w.unified.debug.toxic_bonus_e[class] += kept_e - (e * base_factor).min(free_e);
             if kept_n > 0. {
                 w.resources
                     .transfer_nutrients(source, n_target, kept_n)

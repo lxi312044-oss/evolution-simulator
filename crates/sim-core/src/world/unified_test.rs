@@ -821,3 +821,40 @@ fn chase_speed_multiplier_speeds_up_the_chase() {
     unified_mut(&mut cfg).chase_speed_multiplier = 0.5;
     assert!(cfg.validate().is_err());
 }
+
+/// Issue #92 (opt-in): with `toxic_plant_bonus`, a fully resistant animal keeps a larger share
+/// of the toxic plants it eats; nothing is created (the step checks conservation). Off by
+/// default and not written into the config; out-of-range values are refused.
+#[test]
+fn toxic_plant_bonus_keeps_more_of_toxic_plants() {
+    let text = serde_json::to_string(&crate::config::ToxinSettings::default()).unwrap();
+    assert!(!text.contains("toxic_plant_bonus") && !text.contains("toxic_food_bonus_from"));
+    let run = |bonus: f64| {
+        // Values too close to hunt each other: both only graze, and every plant is toxic.
+        let mut cfg = config(0.95);
+        cfg.initial_population.plants = 400;
+        cfg.toxin.enabled = true;
+        cfg.toxin.resistance_enabled = true;
+        cfg.toxin.toxic_plant_bonus = bonus;
+        cfg.toxin.toxic_food_bonus_from = 0.5;
+        let mut w = World::new(cfg).unwrap();
+        for a in &mut w.animals.items {
+            a.genes.toxin_resistance = 1.;
+            a.genes.typed_resistance = [1.; 16];
+        }
+        let (a, b) = (w.animals.items[0].id, w.animals.items[1].id);
+        w.diet_set_value(a, 0.95);
+        w.diet_set_value(b, 0.05);
+        w.step(100).unwrap();
+        let share = w.diagnostics.herbivore_absorbed_n / w.diagnostics.plant_consumed_n;
+        (share, w.unified.debug.toxic_bonus_n.iter().sum::<f64>())
+    };
+    let (off_share, off_bonus) = run(0.);
+    let (on_share, on_bonus) = run(0.25);
+    assert_eq!(off_bonus, 0.);
+    assert!(on_bonus > 0., "no bonus was kept");
+    assert!(on_share > off_share, "kept share {on_share} vs {off_share}");
+    let mut cfg = config(0.3);
+    cfg.toxin.toxic_food_bonus_from = 1.;
+    assert!(cfg.validate().is_err());
+}

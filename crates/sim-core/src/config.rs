@@ -317,6 +317,20 @@ pub struct ToxinSettings {
     pub resistance_mutation_probability: f64,
     /// Maximum absolute mutation step, 0..=1.
     pub resistance_mutation_scale: f64,
+    /// Issue #92 (opt-in): an eater keeps more of a toxic plant it eats, the more resistant it is
+    /// to that plant's toxin: its kept fractions (absorbed N, gained E) are multiplied by
+    /// 1 + this x s, at most everything eaten; s = (resistance - `toxic_food_bonus_from`) /
+    /// (1 - `toxic_food_bonus_from`), clamped to 0..1. The extra comes out of what would have
+    /// gone to detritus or heat, so nothing is created. 0 = not used.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub toxic_plant_bonus: f64,
+    /// Issue #92 (opt-in): the same for live prey and carcasses in the one-body world, with s
+    /// weighted by the toxin carried, by type. 0 = not used.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub toxic_meat_bonus: f64,
+    /// Issue #92: the resistance at which the bonus starts (0..1, below 1).
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub toxic_food_bonus_from: f64,
 }
 impl Default for ToxinSettings {
     fn default() -> Self {
@@ -345,6 +359,9 @@ impl Default for ToxinSettings {
             initial_resistance: 0.5,
             resistance_mutation_probability: 0.05,
             resistance_mutation_scale: 0.1,
+            toxic_plant_bonus: 0.,
+            toxic_meat_bonus: 0.,
+            toxic_food_bonus_from: 0.,
         }
     }
 }
@@ -970,6 +987,18 @@ impl SimulationConfig {
             || !(0.0..=1.0).contains(&t.multi_type_resistance_upkeep_multiplier)
         {
             return Err("invalid toxin settings".into());
+        }
+        // Issue #92 (opt-in): the toxic food bonus.
+        if ![t.toxic_plant_bonus, t.toxic_meat_bonus]
+            .iter()
+            .all(|b| b.is_finite() && (0.0..=3.0).contains(b))
+            || !(0.0..1.0).contains(&t.toxic_food_bonus_from)
+        {
+            return Err(concat!(
+                "毒のある食べ物の上乗せ（toxic_plant_bonus、toxic_meat_bonus）は0から3、",
+                "始まりの耐性（toxic_food_bonus_from）は0以上1未満で指定してください。"
+            )
+            .into());
         }
         if !t.initial_toxic_plant_fraction.is_finite()
             || !(0.0..=1.0).contains(&t.initial_toxic_plant_fraction)

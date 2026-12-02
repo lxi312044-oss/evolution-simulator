@@ -855,8 +855,31 @@ impl World {
                     let stomach = self.animals.items[i].stomach;
                     // Issue #78 (opt-in): the diet value scales plant gains; exactly 1 otherwise.
                     let diet = self.diet_factor(self.animals.items[i].id, false);
-                    let absorption = h.feeding_nutrient_absorption * diet;
-                    let gain_fraction = h.feeding_energy_gain_fraction * diet;
+                    let base_absorption = h.feeding_nutrient_absorption * diet;
+                    let base_gain_fraction = h.feeding_energy_gain_fraction * diet;
+                    // Issue #92 (opt-in): a resistant eater keeps more of a toxic plant, out of
+                    // what would have gone to detritus or heat.
+                    let tox = &self.config.toxin;
+                    let (absorption, gain_fraction) = if tox.enabled
+                        && tox.toxic_plant_bonus > 0.
+                        && self.plants.items[pi].produces_toxin
+                    {
+                        let kind = if tox.herbivore_multi_toxin_enabled {
+                            self.plants.items[pi].toxin_type.0 as usize
+                        } else {
+                            0
+                        };
+                        let mut loads = [0.; 16];
+                        loads[kind] = 1.;
+                        let boost =
+                            1. + tox.toxic_plant_bonus * self.toxic_food_strength_of(i, &loads);
+                        (
+                            (base_absorption * boost).min(1.),
+                            (base_gain_fraction * boost).min(1.),
+                        )
+                    } else {
+                        (base_absorption, base_gain_fraction)
+                    };
                     let free_space = if h.satiety_enabled {
                         (h.stomach_capacity_n
                             - self.resources.nutrient_balance(stomach).unwrap_or(0.))
@@ -960,6 +983,14 @@ impl World {
                     let desired = eaten * 2.;
                     let available_e = plant_e.min(desired);
                     let gained = (available_e * gain_fraction).min(capacity);
+                    // Issue #92: what the toxic food bonus added (0 when it is off).
+                    if unified.is_some() {
+                        let class = super::unified::why_class(self.unified_value(i));
+                        let d = &mut self.unified.debug;
+                        d.toxic_bonus_n[class] += absorbed - eaten * base_absorption;
+                        d.toxic_bonus_e[class] +=
+                            gained - (available_e * base_gain_fraction).min(capacity);
+                    }
                     self.diagnostics.phase21_feeding_plant_energy_available += available_e;
                     self.diagnostics.phase21_feeding_energy_capacity_blocked +=
                         (available_e * gain_fraction - capacity).max(0.);

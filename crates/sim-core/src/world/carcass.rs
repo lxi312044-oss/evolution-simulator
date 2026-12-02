@@ -301,7 +301,16 @@ impl World {
             .diet_gene
             .as_ref()
             .map_or(1., |d| d.efficiency_exponent);
-        let factor = self.diet_value(hunter_id, false).unwrap_or(0.).powf(k_exp);
+        let value = self.diet_value(hunter_id, false).unwrap_or(0.);
+        let base_factor = value.powf(k_exp);
+        // Issue #92 (opt-in): a resistant hunter keeps more of a carcass that carries toxin.
+        let tox = &self.config.toxin;
+        let factor = if tox.enabled && tox.toxic_meat_bonus > 0. {
+            let s = self.toxic_food_strength_of(i, &carcass.residual);
+            (base_factor * (1. + tox.toxic_meat_bonus * s)).min(1.)
+        } else {
+            base_factor
+        };
         let n_target = if h.satiety_enabled { stomach } else { reserve };
         let free_n = if h.satiety_enabled {
             (h.stomach_capacity_n - self.resources.nutrient_balance(stomach).unwrap_or(0.)).max(0.)
@@ -318,6 +327,10 @@ impl World {
             .min(self.resources.energy_balance(source).unwrap_or(0.));
         let kept_n = (n * factor).min(free_n);
         let kept_e = (e * factor).min(free_e);
+        // Issue #92: what the toxic food bonus added (0 when it is off).
+        let class = super::unified::why_class(value);
+        self.unified.debug.toxic_bonus_n[class] += kept_n - (n * base_factor).min(free_n);
+        self.unified.debug.toxic_bonus_e[class] += kept_e - (e * base_factor).min(free_e);
         if kept_n > 0. {
             self.resources
                 .transfer_nutrients(source, n_target, kept_n)
