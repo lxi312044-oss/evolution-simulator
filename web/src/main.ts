@@ -81,6 +81,8 @@ const playNames: Record<string, string> = {
   "issue90-hf50": "標準＋狩り優先（食性0.5以上、実験）",
   "issue90-hf70": "標準＋狩り優先（食性0.7以上、実験）",
   "issue90-hf50-cr1500": "標準＋狩り優先（食性0.5以上）＋死骸1500 Tick（実験）",
+  "issue91-fs": "標準＋強い相手だけ怖がる（実験）",
+  "issue91-fs-hf50": "標準＋強い相手だけ怖がる＋狩り優先（食性0.5以上、実験）",
   "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
   "issue85-u2": "一つの体 U2：学習400倍（実験）",
   "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
@@ -97,6 +99,8 @@ const playNotes: Record<string, string> = {
   "issue90-hf50": "今の標準に、狩り優先を足した世界です（Issue #90）。食性の値が0.5以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物を狩るか探し回ります。蓄えが3割を切ると、また植物も食べます。",
   "issue90-hf70": "今の標準に、狩り優先を足した世界です（Issue #90）。食性の値が0.7以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物を狩るか探し回ります。蓄えが3割を切ると、また植物も食べます。",
   "issue90-hf50-cr1500": "今の標準に、狩り優先（食性0.5以上）と死骸（1500 Tick）を足した世界です（Issue #90）。食性の値が0.5以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物か死骸を探します。動物が死ぬと、狩る側が食べられる死骸が1500 Tick残ります。",
+  "issue91-fs": "今の標準で、動物が自分より食性の値が高い（同じも含む）狩る側だけを怖がる世界です（Issue #91）。自分より食性の低い相手が狩りをしていても逃げず、その相手を危険な場所として覚えることもありません。",
+  "issue91-fs-hf50": "「強い相手だけ怖がる」に、狩り優先（食性0.5以上は、蓄えが3割以上あるあいだ植物へ向かわない）を足した世界です（Issue #91）。",
   "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
   "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
   "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
@@ -181,6 +185,17 @@ for (const diet of [50, 70]) {
   };
   both.diet_gene.unified.carcass_ticks = 1500;
   phase19Configs["issue90-hf50-cr1500"] = both;
+}
+// Issue #91 (experiment): animals fear only hunters at least as high in diet value.
+for (const [name, base] of [
+  ["issue91-fs", "standard-20261201"],
+  ["issue91-fs-hf50", "issue90-hf50"],
+] as const) {
+  const fear = structuredClone(phase19Configs[base]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  fear.diet_gene.unified.fear_only_stronger = true;
+  phase19Configs[name] = fear;
 }
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
@@ -294,6 +309,7 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  // candidates or the 2026-12-01 standard (diet_goal runs them without it).
  const stage4 = condition.startsWith("stage4-") || condition.startsWith("issue85-")
    || condition.startsWith("issue89-") || condition.startsWith("issue90-")
+   || condition.startsWith("issue91-")
    || condition === "standard-20261201";
 
  const previous = simulation;
