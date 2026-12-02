@@ -1,0 +1,3 @@
+{"name":"toxic-food-s2","check":true,
+ "builds":[{"id":"t","sha":"2247ad98b7b51476e24a9865777c90b5b043d948","example":"diet_goal"}],
+ "runs":[{"build":"t","arms":["STD1202","STD1202_TP25_TR50","STD1202_TP50_TR50","STD1202_TP25_TM25_TR50","STD1202_TP50_TM50_TR50"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
