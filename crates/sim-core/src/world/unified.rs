@@ -106,6 +106,9 @@ pub struct UnifiedDebug {
     pub chase_end: [[u64; 3]; 4],
     /// Issue #91 stage 1: ticks in which an animal fled while it had a chase.
     pub chase_fled: [u64; 4],
+    /// Issue #91 stage 3 (observation): kills by the hunter's diet class (rows) and the
+    /// prey's (columns).
+    pub kills_matrix: [[u64; 4]; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -1006,6 +1009,10 @@ impl World {
             self.unified.debug.kills += 1;
             self.unified.debug.kills_by_group[group] += 1;
             self.unified.debug.kills_by_class[why_class(value)] += 1;
+            // Issue #91 stage 3 (observation): who killed whom.
+            let prey_value = self.diet_value(self.animals.items[j].id, false);
+            self.unified.debug.kills_matrix[why_class(value)]
+                [why_class(prey_value.unwrap_or(0.))] += 1;
             self.unified.chasing.remove(&hunter_id);
             if bonus_n > 0. || bonus_e > 0. {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);

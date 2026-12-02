@@ -758,6 +758,8 @@ fn class_counts_add_up_to_the_totals() {
     // Issue #91 stage 1: catchable starts are some of the starts.
     for c in 0..4 {
         assert!(d.chase_catchable[c] <= d.chase_starts[c]);
+        // Issue #91 stage 3: each hunter class's kills are split by the prey's class.
+        assert_eq!(d.kills_matrix[c].iter().sum::<u64>(), d.kills_by_class[c]);
     }
 }
 

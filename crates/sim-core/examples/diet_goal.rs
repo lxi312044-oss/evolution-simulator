@@ -455,6 +455,10 @@ fn header() -> String {
         h.extend(["counter", "gone", "lost"].map(|t| format!("chase_end_d{c}_{t}")));
     }
     h.extend((0..4).map(|c| format!("chase_fled_d{c}")));
+    // Issue #91 stage 3 (observation): kills by the hunter's and the prey's diet class.
+    for a in 0..4 {
+        h.extend((0..4).map(|b| format!("kill_d{a}_to_d{b}")));
+    }
     h.join(",")
 }
 
@@ -653,6 +657,7 @@ fn main() {
             let counts = counts
                 .chain(u.chase_end.iter().flatten())
                 .chain(&u.chase_fled);
+            let counts = counts.chain(u.kills_matrix.iter().flatten());
             row.extend(counts.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }
