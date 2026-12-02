@@ -587,8 +587,14 @@ impl World {
                     None => (2, false),
                 });
                 let fled_chase = why == WHY_FLEE && self.unified_has_chase(i);
+                // Issue #92 stage 0 (observation): resistance of the animal.
+                let genes = &self.animals.items[i].genes;
+                let resistance = [genes.toxin_resistance, genes.typed_resistance[1]];
                 let d = &mut self.unified.debug;
                 d.chase_fled[class] += u64::from(fled_chase);
+                for (sum, r) in d.resistance_sum[class].iter_mut().zip(resistance) {
+                    *sum += f64::from(r);
+                }
                 if let Some((from, targeted)) = flee {
                     d.flee_from[class][from] += 1;
                     d.flee_targeted[class] += u64::from(targeted);
@@ -914,6 +920,13 @@ impl World {
                         {
                             memory.relieve_safe_meal(color, h.color_memory_safe_meal_relief);
                         }
+                    }
+                    // Issue #92 stage 0 (observation): plant N eaten, by the plant's toxin.
+                    if unified.is_some() {
+                        let class = super::unified::why_class(self.unified_value(i));
+                        let toxic =
+                            self.config.toxin.enabled && self.plants.items[pi].produces_toxin;
+                        self.unified.debug.plant_eaten_n[class][usize::from(!toxic)] += eaten;
                     }
                     if eaten > 0. {
                         self.diagnostics.herbivore_feeding_events += 1;

@@ -109,6 +109,13 @@ pub struct UnifiedDebug {
     /// Issue #91 stage 3 (observation): kills by the hunter's diet class (rows) and the
     /// prey's (columns).
     pub kills_matrix: [[u64; 4]; 4],
+    /// Issue #92 stage 0 (observation): sums of toxin resistance [type 0, type 1] over the
+    /// animal-ticks of each diet class (divide by those ticks for the mean).
+    pub resistance_sum: [[f64; 2]; 4],
+    /// Issue #92 stage 0: plant N eaten by diet class [from toxic plants, from others].
+    pub plant_eaten_n: [[f64; 2]; 4],
+    /// Issue #92 stage 0: energy kept from live prey by diet class [meals with toxin, without].
+    pub meat_toxic_e: [[f64; 2]; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -979,6 +986,8 @@ impl World {
         let (bonus_n, bonus_e) = (c.kill_bonus_nutrients, c.kill_bonus_energy);
         let (learn, separate) = (u.prey_color_learning, u.prey_memory_separate);
         let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);
+        // Issue #92 stage 0 (observation): energy kept from this meal.
+        let meat_e_before = self.unified.debug.meat_energy;
         let (eaten, _) = take(self, bite_n, bite_e)?;
         let (mut meal_eaten, mut meal_dose) = (eaten, 0.);
         if u.prey_toxins {
@@ -1032,6 +1041,9 @@ impl World {
                 }
             }
         }
+        // Issue #92 stage 0 (observation): energy kept, by whether the meal carried toxin.
+        let meal_e = self.unified.debug.meat_energy - meat_e_before;
+        self.unified.debug.meat_toxic_e[class][usize::from(meal_dose <= 0.)] += meal_e;
         // H1 (observation): a meal without toxin.
         if u.prey_toxins && meal_eaten > 0. && meal_dose <= 0. {
             let class = self.unified_toxic_class(j);

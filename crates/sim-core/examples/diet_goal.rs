@@ -474,6 +474,17 @@ fn header() -> String {
     for a in 0..4 {
         h.extend((0..4).map(|b| format!("kill_d{a}_to_d{b}")));
     }
+    // Issue #92 stage 0 (observation): resistance sums, plant N eaten and meat E kept by toxin,
+    // by diet class.
+    for (what, parts) in [
+        ("resist", ["t0", "t1"]),
+        ("plant_tox_n", ["toxic", "safe"]),
+        ("meat_tox_e", ["toxic", "safe"]),
+    ] {
+        for c in 0..4 {
+            h.extend(parts.map(|p| format!("{what}_d{c}_{p}")));
+        }
+    }
     h.join(",")
 }
 
@@ -674,6 +685,10 @@ fn main() {
                 .chain(&u.chase_fled);
             let counts = counts.chain(u.kills_matrix.iter().flatten());
             row.extend(counts.map(|n| n.to_string()));
+            let sums = u.resistance_sum.iter().flatten();
+            let sums = sums.chain(u.plant_eaten_n.iter().flatten());
+            let sums = sums.chain(u.meat_toxic_e.iter().flatten());
+            row.extend(sums.map(|x| format!("{x:.4}")));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {
