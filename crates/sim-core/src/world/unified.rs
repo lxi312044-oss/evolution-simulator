@@ -97,6 +97,15 @@ pub struct UnifiedDebug {
     pub deaths_by_class: [[u64; 3]; 4],
     /// Issue #91 stage 0: births by the parent's diet class (rows) and the child's (columns).
     pub births_by_class: [[u64; 4]; 4],
+    /// Issue #91 stage 1 (observation): chase starts in which the hunter is faster than its
+    /// prey fleeing (hunter speed > prey speed x `predator_flee_speed_multiplier`), by the
+    /// hunter's diet class.
+    pub chase_catchable: [u64; 4],
+    /// Issue #91 stage 1: chases that ended without a kill, by the hunter's diet class and
+    /// why [counterattack, prey gone (dead or removed), prey alive but out of sight].
+    pub chase_end: [[u64; 3]; 4],
+    /// Issue #91 stage 1: ticks in which an animal fled while it had a chase.
+    pub chase_fled: [u64; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -438,6 +447,11 @@ impl World {
         (0..n).flat_map(move |k| b.cells[ids[k]].iter().copied())
     }
 
+    /// Issue #91 stage 1 (observation): whether animal `i` has a chase.
+    pub(super) fn unified_has_chase(&self, i: usize) -> bool {
+        self.unified.chasing.contains_key(&self.animals.items[i].id)
+    }
+
     /// Issue #91 stage 0 (observation): whether threat `j` has a lower diet value than animal
     /// `i` (0) or not (1), and whether it is chasing `i`.
     pub(super) fn unified_flee_from(&self, i: usize, j: usize) -> (usize, bool) {
@@ -522,6 +536,9 @@ impl World {
                 self.unified.why = WHY_HUNT;
                 return Some(j);
             }
+            // Issue #91 stage 1 (observation): why the chase ended.
+            let alive = self.animals.items.iter().any(|p| p.id == prey && p.hp > 0.);
+            self.unified.debug.chase_end[why_class(own)][if alive { 2 } else { 1 }] += 1;
             self.unified.chasing.remove(&id);
         }
         // Issue #87 stage 1: a copy, so that the closure borrows only the animals.
@@ -637,6 +654,11 @@ impl World {
         self.unified.why = WHY_HUNT;
         // Issue #91 stage 0 (observation).
         self.unified.debug.chase_starts[why_class(own)] += 1;
+        // Issue #91 stage 1 (observation): could the hunter catch the prey fleeing?
+        let flee = self.config.herbivores.predator_flee_speed_multiplier;
+        if speed > self.animals.items[nearest].genes.speed * flee {
+            self.unified.debug.chase_catchable[why_class(own)] += 1;
+        }
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(nearest);
             self.unified.debug.hunts_started[class] += 1;
@@ -1023,7 +1045,10 @@ impl World {
             }
             self.unified.debug.counterattacks += 1;
             self.unified.debug.counter_energy += injury;
-            self.unified.chasing.remove(&hunter_id);
+            // Issue #91 stage 1 (observation): the counterattack ended the chase.
+            if self.unified.chasing.remove(&hunter_id).is_some() {
+                self.unified.debug.chase_end[why_class(value)][0] += 1;
+            }
             if learn_injury {
                 self.unified_prey_memory_mut(hunter_id, separate)
                     .observe_injury(

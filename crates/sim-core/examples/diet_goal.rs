@@ -441,6 +441,13 @@ fn header() -> String {
     for p in 0..4 {
         h.extend((0..4).map(|c| format!("birth_d{p}_to_d{c}")));
     }
+    // Issue #91 stage 1 (observation): catchable chase starts, why chases ended without a
+    // kill, and ticks fled while chasing, by diet class.
+    h.extend((0..4).map(|c| format!("chase_catch_d{c}")));
+    for c in 0..4 {
+        h.extend(["counter", "gone", "lost"].map(|t| format!("chase_end_d{c}_{t}")));
+    }
+    h.extend((0..4).map(|c| format!("chase_fled_d{c}")));
     h.join(",")
 }
 
@@ -635,6 +642,10 @@ fn main() {
             let counts = counts.chain(&u.kills_by_class);
             let counts = counts.chain(u.deaths_by_class.iter().flatten());
             let counts = counts.chain(u.births_by_class.iter().flatten());
+            let counts = counts.chain(&u.chase_catchable);
+            let counts = counts
+                .chain(u.chase_end.iter().flatten())
+                .chain(&u.chase_fled);
             row.extend(counts.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }

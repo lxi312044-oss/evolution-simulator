@@ -755,4 +755,8 @@ fn class_counts_add_up_to_the_totals() {
     assert_eq!(d.kills_by_class.iter().sum::<u64>(), d.kills);
     let deaths: u64 = w.death_causes.by_cause.iter().flatten().sum();
     assert_eq!(d.deaths_by_class.iter().flatten().sum::<u64>(), deaths);
+    // Issue #91 stage 1: catchable starts are some of the starts.
+    for c in 0..4 {
+        assert!(d.chase_catchable[c] <= d.chase_starts[c]);
+    }
 }

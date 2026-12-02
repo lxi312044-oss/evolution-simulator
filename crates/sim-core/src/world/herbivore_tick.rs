@@ -586,7 +586,9 @@ impl World {
                     Some(j) => self.unified_flee_from(i, j),
                     None => (2, false),
                 });
+                let fled_chase = why == WHY_FLEE && self.unified_has_chase(i);
                 let d = &mut self.unified.debug;
+                d.chase_fled[class] += u64::from(fled_chase);
                 if let Some((from, targeted)) = flee {
                     d.flee_from[class][from] += 1;
                     d.flee_targeted[class] += u64::from(targeted);
