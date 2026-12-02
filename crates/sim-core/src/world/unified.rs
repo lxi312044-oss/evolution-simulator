@@ -438,8 +438,18 @@ impl World {
         (0..n).flat_map(move |k| b.cells[ids[k]].iter().copied())
     }
 
+    /// Issue #91 stage 0 (observation): whether threat `j` has a lower diet value than animal
+    /// `i` (0) or not (1), and whether it is chasing `i`.
+    pub(super) fn unified_flee_from(&self, i: usize, j: usize) -> (usize, bool) {
+        let weaker = self.unified.values[j] < self.unified_value(i);
+        let me = self.animals.items[i].id;
+        let targeted = self.unified.chasing.get(&self.animals.items[j].id) == Some(&me);
+        (usize::from(!weaker), targeted)
+    }
+
     /// Nearest living animal at least `prey_margin` higher than animal `i` within `radius`,
-    /// as (distance^2, dx, dy) pointing away from it, like the carnivore threat.
+    /// as (distance^2, dx, dy) pointing away from it, like the carnivore threat, and its index
+    /// (Issue #91 stage 0, observation).
     pub(super) fn unified_threat(
         &self,
         i: usize,

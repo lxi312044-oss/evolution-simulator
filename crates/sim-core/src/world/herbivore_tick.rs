@@ -583,13 +583,7 @@ impl World {
                 let class = why_class(self.unified_value(i));
                 // Issue #91 stage 0 (observation): what the animal fled from.
                 let flee = (why == WHY_FLEE).then(|| match threat_j {
-                    Some(j) => {
-                        let weaker = self.unified.values[j] < self.unified_value(i);
-                        let me = self.animals.items[i].id;
-                        let targeted =
-                            self.unified.chasing.get(&self.animals.items[j].id) == Some(&me);
-                        (usize::from(!weaker), targeted)
-                    }
+                    Some(j) => self.unified_flee_from(i, j),
                     None => (2, false),
                 });
                 let d = &mut self.unified.debug;
