@@ -667,9 +667,15 @@ impl World {
         self.unified.why = WHY_HUNT;
         // Issue #91 stage 0 (observation).
         self.unified.debug.chase_starts[why_class(own)] += 1;
-        // Issue #91 stage 1 (observation): could the hunter catch the prey fleeing?
+        // Issue #91 stage 1 (observation): could the hunter catch the prey fleeing? With
+        // `chase_speed_multiplier`, at its chase speed.
         let flee = self.config.herbivores.predator_flee_speed_multiplier;
-        if speed > self.animals.items[nearest].genes.speed * flee {
+        let chase = if u.chase_speed_multiplier > 0. {
+            u.chase_speed_multiplier as f32
+        } else {
+            1.
+        };
+        if speed * chase > self.animals.items[nearest].genes.speed * flee {
             self.unified.debug.chase_catchable[why_class(own)] += 1;
         }
         if u.prey_toxins || u.prey_color_learning {

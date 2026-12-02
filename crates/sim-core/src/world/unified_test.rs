@@ -795,3 +795,29 @@ fn fear_only_stronger_ignores_lower_hunters() {
         "a higher hunter is a threat either way"
     );
 }
+
+/// Issue #91 (opt-in): with `chase_speed_multiplier`, a hunter chasing prey covers more ground
+/// per tick. Off by default and not written into the config; out-of-range values are refused.
+#[test]
+fn chase_speed_multiplier_speeds_up_the_chase() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("chase_speed_multiplier"));
+    let travelled = |multiplier: f64| {
+        let mut w = fixture_1b(|c| unified_mut(c).chase_speed_multiplier = multiplier);
+        // Put the hunter 60 away from the slow prey, where it can see it.
+        let (x, y) = (w.animals.items[1].x, w.animals.items[1].y);
+        let width = w.config.world.width;
+        let hx = if x + 60. <= width { x + 60. } else { x - 60. };
+        w.animals.items[0].x = hx;
+        w.animals.items[0].y = y;
+        w.animals.items[0].genes.vision = 100.;
+        w.step(5).unwrap();
+        assert!(w.unified.debug.hunt_ticks > 0, "the hunter never chased");
+        (w.animals.items[0].x - hx).abs()
+    };
+    let (off, on) = (travelled(0.), travelled(2.));
+    assert!(on > off * 1.5, "chasing at 2x covered {on}, at 1x {off}");
+    let mut cfg = config(0.3);
+    unified_mut(&mut cfg).chase_speed_multiplier = 0.5;
+    assert!(cfg.validate().is_err());
+}

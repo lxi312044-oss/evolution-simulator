@@ -168,6 +168,11 @@ pub struct UnifiedBodySettings {
     /// remembered danger comes only from those it fears.
     #[serde(skip_serializing_if = "is_false")]
     pub fear_only_stronger: bool,
+    /// Issue #91 (opt-in): while chasing prey, a one-body hunter moves this many times its
+    /// speed (as fleeing prey move `predator_flee_speed_multiplier` times theirs), paying the
+    /// movement energy for the longer step. 0 = not used, otherwise 1..3.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub chase_speed_multiplier: f64,
 }
 
 impl Default for UnifiedBodySettings {
@@ -190,6 +195,7 @@ impl Default for UnifiedBodySettings {
             hunt_first_diet: 0.,
             hunt_first_reserve: 0.,
             fear_only_stronger: false,
+            chase_speed_multiplier: 0.,
         }
     }
 }
@@ -1376,6 +1382,14 @@ impl SimulationConfig {
                         "獲物の安全な食事（prey_safe_meal_relief）は0から1で、被毒（prey_toxins）と獲物の色の学習（prey_color_learning）と一緒に使ってください。"
                     )
                     .into());
+                }
+                if u.chase_speed_multiplier != 0.
+                    && !(1.0..=3.0).contains(&u.chase_speed_multiplier)
+                {
+                    return Err(
+                        "追跡中の速さの倍率（chase_speed_multiplier）は0（使わない）か1から3で指定してください。"
+                            .into(),
+                    );
                 }
                 if !(0.0..=1.0).contains(&u.hunt_first_diet)
                     || !(0.0..=1.0).contains(&u.hunt_first_reserve)

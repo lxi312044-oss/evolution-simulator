@@ -610,8 +610,18 @@ impl World {
             let dist = (dx * dx + dy * dy).sqrt();
             let energy = self.resources.energy_balance(reserve).unwrap_or(0.).max(0.);
             let movement_cost = h.movement_energy_per_unit * (hp_max as f64 / 60.).powf(0.75);
+            // Issue #91 (opt-in): a hunter chasing prey moves `chase_speed_multiplier` times its
+            // speed.
+            let chase = match &unified {
+                Some(u) if hunt.is_some() && u.chase_speed_multiplier > 0. => {
+                    Some(u.chase_speed_multiplier as f32)
+                }
+                _ => None,
+            };
             let desired_distance = dist.min(if action == Action::Flee {
                 speed * h.predator_flee_speed_multiplier
+            } else if let Some(m) = chase {
+                speed * m
             } else {
                 speed
             });

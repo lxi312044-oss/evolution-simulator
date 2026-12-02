@@ -25,6 +25,7 @@
 //! reserve fraction is 0.3 or more (HR<n>: n/100 instead) and look for prey (needs UN<n>).
 //! Issue #91: FS animals fear only hunting strangers with a diet value at least their own
 //! (needs UN<n> and KN or KS).
+//! Issue #91: CH<n> hunters chasing prey move n/100 times their speed (needs UN<n>).
 //! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
 //! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
@@ -76,6 +77,12 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "CR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("CR<n> needs UN<n>").carcass_ticks = t[2..].parse().unwrap();
+            }
+            // Issue #91: CH<n> hunters chasing prey move n/100 times their speed.
+            t if t.len() > 2 && &t[..2] == "CH" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("CH<n> needs UN<n>").chase_speed_multiplier =
+                    f64::from(t[2..].parse::<u32>().unwrap()) / 100.;
             }
             // Issue #91: FS fear only hunting strangers at least as high in diet value.
             "FS" => {
