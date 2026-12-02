@@ -1,0 +1,3 @@
+{"name":"hunt-carcass-s3","check":true,
+ "builds":[{"id":"c","sha":"3f730e18ee51c03a54ecc45edc3b612987b4ef43","example":"diet_goal"}],
+ "runs":[{"build":"c","arms":["STD1201","STD1201_CR1500","STD1201_HF50","STD1201_HF50_CR1500"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
