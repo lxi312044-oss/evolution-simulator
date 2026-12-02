@@ -78,6 +78,10 @@ pub struct UnifiedDebug {
     /// Issue #90 stage 0: ticks in which the animal moved to a plant, by diet class and by its
     /// reserve fraction [below 0.3, 0.3 to below 0.6, 0.6 and above].
     pub plant_reserve: [[u64; 3]; 4],
+    /// Issue #90 stage 1 (observation): energy kept from plants and from live prey, by diet
+    /// class (`why_class`).
+    pub plant_energy_by_class: [f64; 4],
+    pub meat_energy_by_class: [f64; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -853,6 +857,7 @@ impl World {
         let value = self.diet_value(hunter.id, false).unwrap_or(0.);
         let factor = value.powf(k);
         let level = diet_level(value);
+        let class = why_class(value);
         let (stomach, reserve) = (hunter.stomach, hunter.reserve);
         let (source, prey_reserve) = (prey.body, prey.reserve);
         let cell = self.land.cell_index(
@@ -899,6 +904,7 @@ impl World {
             w.unified.debug.meat_nutrients += kept_n;
             w.unified.debug.meat_energy += kept_e;
             w.unified.debug.meat_energy_by_level[level] += kept_e;
+            w.unified.debug.meat_energy_by_class[class] += kept_e;
             Ok((n, e))
         };
         let (bite_n, bite_e) = (c.bite_nutrients, c.bite_energy);

@@ -937,6 +937,8 @@ impl World {
                         let v = self.unified_value(i);
                         self.unified.debug.plant_energy_by_level[super::unified::diet_level(v)] +=
                             gained;
+                        self.unified.debug.plant_energy_by_class[super::unified::why_class(v)] +=
+                            gained;
                     }
                     self.record_energy(
                         self.animals.items[i].id,
