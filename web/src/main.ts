@@ -88,6 +88,8 @@ const playNames: Record<string, string> = {
   "issue91-ch140": "標準＋追跡中は速く（1.4倍、実験）",
   "issue91-fs-ch140": "標準＋強い相手だけ怖がる＋追跡中は速く（実験）",
   "issue91-fhc-ch140": "標準＋強い相手だけ怖がる＋狩り優先＋死骸＋追跡中は速く（実験）",
+  "issue92-p50": "標準＋耐性で毒を栄養に（植物だけ、実験）",
+  "issue92-a50": "標準＋耐性で毒を栄養に（植物と獲物、実験）",
   "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
   "issue85-u2": "一つの体 U2：学習400倍（実験）",
   "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
@@ -110,6 +112,8 @@ const playNotes: Record<string, string> = {
   "issue91-ch140": "今の標準で、狩る側が獲物を追っているあいだだけ、自分の速さの1.4倍で動く世界です（Issue #91）。逃げる獲物も自分の速さの1.4倍で逃げるので、追いつけるかは速さの遺伝子で決まります。速く動いたぶん、移動のエネルギーも多く使います。",
   "issue91-fs-ch140": "「強い相手だけ怖がる」に、「追跡中は速く（1.4倍）」を足した世界です（Issue #91）。",
   "issue91-fhc-ch140": "「強い相手だけ怖がる」「狩り優先（食性0.5以上）」「死骸（1500 Tick）」「追跡中は速く（1.4倍）」をすべて足した世界です（Issue #91）。",
+  "issue92-p50": "今の標準（2026-12-02）に、耐性で毒を栄養にする仕組みを足した世界です（Issue #92）。毒のある植物を食べたとき、その毒への耐性が0.5より高いほど、ふだん土や熱に回る分を体に入れられます（耐性1で最大1.5倍、食べた量まで）。",
+  "issue92-a50": "「耐性で毒を栄養に」を、植物だけでなく、毒を持つ獲物や死骸を食べたときにも効かせた世界です（Issue #92）。",
   "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
   "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
   "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
@@ -206,6 +210,19 @@ for (const [name, base] of [
   };
   fear.diet_gene.unified.fear_only_stronger = true;
   phase19Configs[name] = fear;
+}
+// Issue #92 (experiment): resistant eaters keep more of toxic food (plants only, or also meat).
+for (const [name, meat] of [
+  ["issue92-p50", false],
+  ["issue92-a50", true],
+] as const) {
+  const food = structuredClone(phase19Configs["standard-20261202"]) as Config & {
+    toxin: Record<string, unknown>;
+  };
+  food.toxin.toxic_plant_bonus = 0.5;
+  if (meat) food.toxin.toxic_meat_bonus = 0.5;
+  food.toxin.toxic_food_bonus_from = 0.5;
+  phase19Configs[name] = food;
 }
 // Issue #91 stage 3 (experiment): hunters move 1.4 times their speed while chasing.
 for (const [name, base, fear, huntFirst] of [
@@ -333,7 +350,7 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  // candidates or the 2026-12-01 and 2026-12-02 standards (diet_goal runs them without it).
  const stage4 = condition.startsWith("stage4-") || condition.startsWith("issue85-")
    || condition.startsWith("issue89-") || condition.startsWith("issue90-")
-   || condition.startsWith("issue91-")
+   || condition.startsWith("issue91-") || condition.startsWith("issue92-")
    || condition === "standard-20261201" || condition === "standard-20261202";
 
  const previous = simulation;
