@@ -32,6 +32,9 @@ impl World {
         };
         let toxic = self.herbivore_is_toxic(id);
         self.death_causes.by_cause[cause][usize::from(!toxic)] += 1;
+        // Issue #91 stage 0 (observation): deaths by diet class.
+        let class = super::unified::why_class(self.diet_value(id, false).unwrap_or(0.));
+        self.unified.debug.deaths_by_class[class][cause] += 1;
         toxic
     }
 }

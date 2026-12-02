@@ -312,10 +312,14 @@ impl World {
             // Issue #85 (opt-in): animals at least `prey_margin` higher in diet value are
             // predators too; the nearest predator of either kind is the threat.
             let mut unified_threatened = false;
+            // Issue #91 stage 0 (observation): the one-body animal that threatens this one.
+            let mut threat_j = None;
             let threat = match &unified {
                 Some(u) if h.predator_evasion_enabled => {
                     let own = self.unified_threat(i, x, y, h.predator_detection_radius, u);
                     unified_threatened = own.is_some();
+                    threat_j = own.map(|t| t.3);
+                    let own = own.map(|(d2, dx, dy, _)| (d2, dx, dy));
                     match (threat, own) {
                         (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
                         (a, b) => a.or(b),
@@ -577,7 +581,22 @@ impl World {
                     self.unified.why
                 };
                 let class = why_class(self.unified_value(i));
+                // Issue #91 stage 0 (observation): what the animal fled from.
+                let flee = (why == WHY_FLEE).then(|| match threat_j {
+                    Some(j) => {
+                        let weaker = self.unified.values[j] < self.unified_value(i);
+                        let me = self.animals.items[i].id;
+                        let targeted =
+                            self.unified.chasing.get(&self.animals.items[j].id) == Some(&me);
+                        (usize::from(!weaker), targeted)
+                    }
+                    None => (2, false),
+                });
                 let d = &mut self.unified.debug;
+                if let Some((from, targeted)) = flee {
+                    d.flee_from[class][from] += 1;
+                    d.flee_targeted[class] += u64::from(targeted);
+                }
                 d.why[class][why] += 1;
                 if plant_id.is_some() {
                     d.why_plant[class][why] += 1;
@@ -1927,6 +1946,11 @@ impl World {
             self.species_herbivore_birth(self.animals.items.len() - 1, Some(i));
             // Issue #85 (opt-in, stage 1d b): remember the parent for kin recognition.
             self.unified_record_birth(id, parent_id);
+            // Issue #91 stage 0 (observation): births by the parent's and the child's class.
+            if let (Some(c), Some(p)) = (child_diet, self.diet_value(parent_id, false)) {
+                use super::unified::why_class;
+                self.unified.debug.births_by_class[why_class(p)][why_class(c)] += 1;
+            }
             self.diet_record_birth(parent_id, false, id, child_diet, false);
             // Stage 3 (observation): hunter lineage of the newborn.
             self.unified_record_hunter_lineage(id, parent_id);

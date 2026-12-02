@@ -427,6 +427,20 @@ fn header() -> String {
     for what in ["plant_e", "meat_e", "carcass_e"] {
         h.extend((0..4).map(|c| format!("{what}_d{c}")));
     }
+    // Issue #91 stage 0 (observation): flee threats, chases, kills, deaths and births by
+    // diet class.
+    for c in 0..4 {
+        h.extend(["weaker", "stronger", "memory"].map(|t| format!("flee_d{c}_{t}")));
+    }
+    for what in ["flee_targeted", "chase", "kill"] {
+        h.extend((0..4).map(|c| format!("{what}_d{c}")));
+    }
+    for c in 0..4 {
+        h.extend(["pred", "age", "other"].map(|t| format!("death_d{c}_{t}")));
+    }
+    for p in 0..4 {
+        h.extend((0..4).map(|c| format!("birth_d{p}_to_d{c}")));
+    }
     h.join(",")
 }
 
@@ -616,6 +630,12 @@ fn main() {
             {
                 row.push(format!("{e:.4}"));
             }
+            let counts = u.flee_from.iter().flatten();
+            let counts = counts.chain(&u.flee_targeted).chain(&u.chase_starts);
+            let counts = counts.chain(&u.kills_by_class);
+            let counts = counts.chain(u.deaths_by_class.iter().flatten());
+            let counts = counts.chain(u.births_by_class.iter().flatten());
+            row.extend(counts.map(|n| n.to_string()));
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

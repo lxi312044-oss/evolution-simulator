@@ -84,6 +84,19 @@ pub struct UnifiedDebug {
     pub meat_energy_by_class: [f64; 4],
     /// Issue #90 stage 3 (observation): energy kept from carcasses, by diet class.
     pub carcass_energy_by_class: [f64; 4],
+    /// Issue #91 stage 0 (observation): flee ticks by diet class and by the threat [lower
+    /// diet value than the animal's, as high or higher, none in sight (a remembered danger)].
+    pub flee_from: [[u64; 3]; 4],
+    /// Issue #91 stage 0: flee ticks in which the threat was chasing this animal.
+    pub flee_targeted: [u64; 4],
+    /// Issue #91 stage 0: chases started and kills, by the hunter's diet class.
+    pub chase_starts: [u64; 4],
+    pub kills_by_class: [u64; 4],
+    /// Issue #91 stage 0: deaths by diet class and by cause [predation, age, other (hunger
+    /// or toxin)].
+    pub deaths_by_class: [[u64; 3]; 4],
+    /// Issue #91 stage 0: births by the parent's diet class (rows) and the child's (columns).
+    pub births_by_class: [[u64; 4]; 4],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -434,7 +447,7 @@ impl World {
         y: f32,
         radius: f32,
         u: &UnifiedBodySettings,
-    ) -> Option<(f32, f32, f32)> {
+    ) -> Option<(f32, f32, f32, usize)> {
         let own = *self.unified.values.get(i)?;
         let b = &self.unified;
         let geo = self.geometry();
@@ -454,7 +467,7 @@ impl World {
                 }
                 let (dx, dy) = geo.delta(p.x, p.y, x, y);
                 let d2 = dx * dx + dy * dy;
-                (d2 < radius * radius).then_some((d2, dx, dy))
+                (d2 < radius * radius).then_some((d2, dx, dy, j))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -612,6 +625,8 @@ impl World {
             .insert(id, self.animals.items[nearest].id);
         self.unified.debug.hunt_ticks += 1;
         self.unified.why = WHY_HUNT;
+        // Issue #91 stage 0 (observation).
+        self.unified.debug.chase_starts[why_class(own)] += 1;
         if u.prey_toxins || u.prey_color_learning {
             let class = self.unified_toxic_class(nearest);
             self.unified.debug.hunts_started[class] += 1;
@@ -948,6 +963,7 @@ impl World {
             self.death_mark_killed(self.animals.items[j].id);
             self.unified.debug.kills += 1;
             self.unified.debug.kills_by_group[group] += 1;
+            self.unified.debug.kills_by_class[why_class(value)] += 1;
             self.unified.chasing.remove(&hunter_id);
             if bonus_n > 0. || bonus_e > 0. {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);

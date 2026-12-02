@@ -740,3 +740,19 @@ fn hunt_first_sets_plants_aside_until_the_reserve_is_low() {
         .hunt_first_diet = 1.5;
     assert!(World::new(cfg).is_err());
 }
+
+/// Issue #91 stage 0 (observation): kills and deaths by diet class add up to their totals, and
+/// the top-class hunter's chases are counted.
+#[test]
+fn class_counts_add_up_to_the_totals() {
+    let mut w = fixture(0.3);
+    w.step(200).unwrap();
+    let d = &w.unified.debug;
+    assert!(
+        d.chase_starts[3] > 0,
+        "the 0.95 hunter never started a chase"
+    );
+    assert_eq!(d.kills_by_class.iter().sum::<u64>(), d.kills);
+    let deaths: u64 = w.death_causes.by_cause.iter().flatten().sum();
+    assert_eq!(d.deaths_by_class.iter().flatten().sum::<u64>(), deaths);
+}
