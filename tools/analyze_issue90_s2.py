@@ -183,6 +183,19 @@ def main():
         print(f"- 推せる腕のうち選ぶもの：{max(picks)[2]}")
 
     print()
+    print("### 食性の高い動物の数の移り変わり（8 seed の平均、その Tick の数）")
+    ticks = [5000, 10000, 20000, 30000, 40000, 50000, 70000, 100000]
+    print("| 腕 | 食性 | " + " | ".join(f"{t // 1000}k" for t in ticks) + " |")
+    print("|---|---|" + "---:|" * len(ticks))
+    for name, arm in ARMS:
+        for label, low in (("0.3 以上", 3), ("0.5 以上", 5), ("0.7 以上", 7), ("全部", 0)):
+            cells = []
+            for t in ticks:
+                v = [sum(at(r, t)[f"herbivore_diet_hist{b}"] for b in range(low, 10)) for r in found[arm].values()]
+                cells.append(fmt(mean(v), 1))
+            print(f"| {name} | {label} | " + " | ".join(cells) + " |")
+
+    print()
     print("### seed ごと（避ける割合 後半・後半 P2・後半の狩る側・0.5 以上の肉の割合 全期間）")
     for name, arm in ARMS:
         cells = []
