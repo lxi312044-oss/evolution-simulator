@@ -78,6 +78,8 @@ const playNames: Record<string, string> = {
   "stage4-fixed-baseline": "色のある草原",
   "issue89-cr300": "標準＋死骸（300 Tick 残る、実験）",
   "issue89-cr1500": "標準＋死骸（1500 Tick 残る、実験）",
+  "issue90-hf50": "標準＋狩り優先（食性0.5以上、実験）",
+  "issue90-hf70": "標準＋狩り優先（食性0.7以上、実験）",
   "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
   "issue85-u2": "一つの体 U2：学習400倍（実験）",
   "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
@@ -91,6 +93,8 @@ const playNotes: Record<string, string> = {
   "standard-20261201": "2026-12-01 からの標準です（Issue #85 の候補U3を、マップの端をつないだ世界で。Issue #87）。全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます（学習400倍）。毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異は大きめです。右端の先は左端、下端の先は上端につながっています（40×40、Seed 90006）。",
   "issue89-cr300": "今の標準に、死骸を足した世界です（Issue #89）。動物が死ぬと体がその場に死骸（×の印、生前の色）として残り、300 Tick かけて土に戻ります。食性の値0.3以上の狩る側は死骸を食べられ、死骸の毒が体に入るとその色を覚えて避けます（毒がなければ、その色の危険を下げます）。",
   "issue89-cr1500": "今の標準に、死骸を足した世界です（Issue #89）。動物が死ぬと体がその場に死骸（×の印、生前の色）として残り、1500 Tick かけて土に戻ります。食性の値0.3以上の狩る側は死骸を食べられ、死骸の毒が体に入るとその色を覚えて避けます（毒がなければ、その色の危険を下げます）。",
+  "issue90-hf50": "今の標準に、狩り優先を足した世界です（Issue #90）。食性の値が0.5以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物を狩るか探し回ります。蓄えが3割を切ると、また植物も食べます。",
+  "issue90-hf70": "今の標準に、狩り優先を足した世界です（Issue #90）。食性の値が0.7以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物を狩るか探し回ります。蓄えが3割を切ると、また植物も食べます。",
   "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
   "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
   "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
@@ -157,6 +161,16 @@ for (const ticks of [300, 1500]) {
   };
   withCarcass.diet_gene.unified.carcass_ticks = ticks;
   phase19Configs[`issue89-cr${ticks}`] = withCarcass;
+}
+// Issue #90 (experiment): the standard where animals from diet value 0.5 or 0.7 set plants
+// aside while their reserve fraction is 0.3 or more.
+for (const diet of [50, 70]) {
+  const huntFirst = structuredClone(phase19Configs["standard-20261201"]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  huntFirst.diet_gene.unified.hunt_first_diet = diet / 100;
+  huntFirst.diet_gene.unified.hunt_first_reserve = 0.3;
+  phase19Configs[`issue90-hf${diet}`] = huntFirst;
 }
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
@@ -269,7 +283,8 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  // The Stage 4 batch did not enable optional soil germination, and neither do the Issue #85
  // candidates or the 2026-12-01 standard (diet_goal runs them without it).
  const stage4 = condition.startsWith("stage4-") || condition.startsWith("issue85-")
-   || condition.startsWith("issue89-") || condition === "standard-20261201";
+   || condition.startsWith("issue89-") || condition.startsWith("issue90-")
+   || condition === "standard-20261201";
 
  const previous = simulation;
  try {
