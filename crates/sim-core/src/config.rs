@@ -153,6 +153,16 @@ pub struct UnifiedBodySettings {
     /// the soil and heat each Tick. 0: bodies return at once, as before.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub carcass_ticks: u32,
+    /// Issue #90 (opt-in): animals whose diet value is at least this set plants aside while
+    /// their reserve fraction is at least `hunt_first_reserve`: they look for prey and
+    /// carcasses (exploring when none is in sight) and go to plants again only when the
+    /// reserve is lower. 0 = not used (0..1).
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hunt_first_diet: f64,
+    /// Issue #90: the reserve fraction (reserve energy over hp_max x max_energy_per_hp, the
+    /// hunger measure of the color memory) below which those animals go to plants (0..1).
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hunt_first_reserve: f64,
 }
 
 impl Default for UnifiedBodySettings {
@@ -172,6 +182,8 @@ impl Default for UnifiedBodySettings {
             prey_learning_gain: 0.,
             prey_safe_meal_relief: 0.,
             carcass_ticks: 0,
+            hunt_first_diet: 0.,
+            hunt_first_reserve: 0.,
         }
     }
 }
@@ -1356,6 +1368,15 @@ impl SimulationConfig {
                         "獲物の記憶を分ける設定（prey_memory_separate）には獲物の色の学習（prey_color_learning）が必要です。",
                         "獲物の学習の強さ（prey_learning_gain）は0から10000で、獲物の記憶を分ける設定（prey_memory_separate）と一緒に使ってください。",
                         "獲物の安全な食事（prey_safe_meal_relief）は0から1で、被毒（prey_toxins）と獲物の色の学習（prey_color_learning）と一緒に使ってください。"
+                    )
+                    .into());
+                }
+                if !(0.0..=1.0).contains(&u.hunt_first_diet)
+                    || !(0.0..=1.0).contains(&u.hunt_first_reserve)
+                {
+                    return Err(concat!(
+                        "狩りを優先する食性の値（hunt_first_diet）と、植物に戻る蓄えの割合",
+                        "（hunt_first_reserve）は0から1で指定してください。"
                     )
                     .into());
                 }

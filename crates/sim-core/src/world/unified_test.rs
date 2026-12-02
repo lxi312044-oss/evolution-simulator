@@ -697,3 +697,46 @@ fn why_counts_match_hunts_and_plant_ticks() {
         "the prey was never counted"
     );
 }
+
+/// Issue #90 (opt-in): a hunter at or above `hunt_first_diet` does not go to plants while its
+/// reserve fraction is at least `hunt_first_reserve`; an animal below it still grazes. Off by
+/// default and not written into the config.
+#[test]
+fn hunt_first_sets_plants_aside_until_the_reserve_is_low() {
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("hunt_first"));
+    let run = |diet: f64| {
+        // Values too close to hunt each other: both can only graze.
+        let mut cfg = config(0.95);
+        cfg.initial_population.plants = 400;
+        let u = cfg.diet_gene.as_mut().unwrap().unified.as_mut().unwrap();
+        u.hunt_first_diet = diet;
+        u.hunt_first_reserve = if diet > 0. { 0.3 } else { 0. };
+        let mut w = World::new(cfg).unwrap();
+        let (a, b) = (w.animals.items[0].id, w.animals.items[1].id);
+        w.diet_set_value(a, 0.95);
+        w.diet_set_value(b, 0.05);
+        w.step(100).unwrap();
+        w.unified.debug.clone()
+    };
+    let off = run(0.);
+    assert!(
+        off.why_plant[3].iter().sum::<u64>() > 0,
+        "the 0.95 animal never went to a plant"
+    );
+    let on = run(0.7);
+    assert_eq!(on.plant_reserve[3][1] + on.plant_reserve[3][2], 0);
+    assert!(
+        on.why_plant[0].iter().sum::<u64>() > 0,
+        "the 0.05 animal stopped grazing"
+    );
+    let mut cfg = config(0.3);
+    cfg.diet_gene
+        .as_mut()
+        .unwrap()
+        .unified
+        .as_mut()
+        .unwrap()
+        .hunt_first_diet = 1.5;
+    assert!(World::new(cfg).is_err());
+}

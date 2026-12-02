@@ -208,7 +208,18 @@ impl World {
                 self.resources.energy_balance(reserve).unwrap_or(0.)
                     / (f64::from(hp_max) * h.max_energy_per_hp)
             });
-            let mut target = if !may_feed {
+            // Issue #90 (opt-in): a hunter at or above the diet value sets plants aside until its
+            // reserve runs low, and looks for prey and carcasses instead.
+            let plants_set_aside = match &unified {
+                Some(u) if u.hunt_first_diet > 0. => {
+                    self.unified_value(i) >= u.hunt_first_diet
+                        && self.resources.energy_balance(reserve).unwrap_or(0.)
+                            / (f64::from(hp_max) * h.max_energy_per_hp)
+                            >= u.hunt_first_reserve
+                }
+                _ => false,
+            };
+            let mut target = if !may_feed || plants_set_aside {
                 None
             } else if let Some(memory) = color_memory {
                 let reserve_fraction = self.resources.energy_balance(reserve).unwrap_or(0.)
@@ -236,7 +247,7 @@ impl World {
                     recovery_released = true;
                 }
             }
-            if h.hungry_color_recheck_enabled && may_feed {
+            if h.hungry_color_recheck_enabled && may_feed && !plants_set_aside {
                 if let Some(memory) = color_memory {
                     let fraction = self.resources.energy_balance(reserve).unwrap_or(0.)
                         / (f64::from(hp_max) * h.max_energy_per_hp);

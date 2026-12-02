@@ -21,6 +21,8 @@
 //! Issue #87 stage 0: the last columns (`wall_*`) observe the walls of the world.
 //! Issue #87 stage 1: WR the opposite edges meet instead of being walls (`world.wrap`).
 //! Issue #89: CR<n> dead bodies stay n Ticks as carcasses that hunters eat (needs UN<n>).
+//! Issue #90: HF<n> animals with diet value n/100 and above set plants aside while their
+//! reserve fraction is 0.3 or more (HR<n>: n/100 instead) and look for prey (needs UN<n>).
 //! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
 //! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
@@ -72,6 +74,24 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "CR" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
                 u.expect("CR<n> needs UN<n>").carcass_ticks = t[2..].parse().unwrap();
+            }
+            // Issue #90: HF<n> hunters from diet value n/100 set plants aside while the reserve
+            // fraction is 0.3 or more; HR<n> sets that reserve fraction to n/100 (needs UN<n>).
+            t if t.len() > 2
+                && (&t[..2] == "HF" || &t[..2] == "HR")
+                && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                let u = u.expect("HF<n> and HR<n> need UN<n>");
+                let n = f64::from(t[2..].parse::<u32>().unwrap()) / 100.;
+                if &t[..2] == "HF" {
+                    u.hunt_first_diet = n;
+                    if u.hunt_first_reserve == 0. {
+                        u.hunt_first_reserve = 0.3;
+                    }
+                } else {
+                    u.hunt_first_reserve = n;
+                }
             }
             // Issue #85: UN<n> one body with prey margin n/100 (needs DE); UC<n> bite cooldown.
             t if t.len() > 2 && &t[..2] == "UN" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
