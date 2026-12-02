@@ -1,0 +1,3 @@
+{"name":"hunt-viable-s0","check":true,
+ "builds":[{"id":"v","sha":"9cad86b57f8da224da5c77d2f880f866b68b47ad","example":"diet_goal"}],
+ "runs":[{"build":"v","arms":["STD1201","STD1201_HF50","STD1201_HF50_CR1500"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":100000,"extra":["500"]}]}
