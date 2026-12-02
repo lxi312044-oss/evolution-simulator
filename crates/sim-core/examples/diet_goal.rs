@@ -28,6 +28,9 @@
 //! Issue #91: CH<n> hunters chasing prey move n/100 times their speed (needs UN<n>).
 //! STD1201 stands for the standard chosen on 2026-12-01 (Issue #87): the one-body U3 with the
 //! edges meeting, the same as config/standard-20261201.json. Other tokens may follow it.
+//! STD1202 stands for the standard chosen on 2026-12-02 (Issue #91): STD1201 with fear only of
+//! stronger hunters, hunt-first from diet 0.5, carcasses for 1500 Ticks and chasing 1.4 times
+//! faster, the same as config/standard-20261202.json.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
@@ -37,6 +40,9 @@ use sim_core::{
 /// The standard chosen on 2026-12-01 (Issue #87): U3 of Issue #85 with `world.wrap`.
 const STD1201: &str =
     "DE_H20_M15_K75_RK_UN20_UC5_UO_UD10_UA10_KB60_KN_PT_PL_PS_PG400_PR20_CP20_CS20_WR";
+
+/// The standard chosen on 2026-12-02 (Issue #91): FHCA of stage 3 (STD1201 with these tokens).
+const STD1202_EXTRA: &str = "FS_HF50_CR1500_CH140";
 
 fn config_for(arm: &str) -> SimulationConfig {
     let mut c: SimulationConfig = serde_json::from_str(include_str!(
@@ -48,6 +54,8 @@ fn config_for(arm: &str) -> SimulationConfig {
         .flat_map(|t| {
             if t == "STD1201" {
                 STD1201.split('_').collect()
+            } else if t == "STD1202" {
+                STD1201.split('_').chain(STD1202_EXTRA.split('_')).collect()
             } else {
                 vec![t]
             }
