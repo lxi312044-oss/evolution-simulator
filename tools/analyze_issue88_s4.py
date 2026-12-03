@@ -106,10 +106,13 @@ def main():
     print("\n## 判断の目安")
     sb, sn = summary[B], summary[BN]
     f1 = sn["trough"] >= 150
-    f2 = sn["both"] >= 4 or sn["gone"] >= 2 * sb["gone"]
+    # The plan in Issue #88 gave B as 16500 (stage 1's count); by stage 2's count used here B is
+    # lower, so the stricter bar 2 x 16500 applies.
+    bar = max(2 * sb["gone"], 33000)
+    f2 = sn["both"] >= 4 or sn["gone"] >= bar
     print(f"- F1 落ち込みが浅くなる：最初の谷 BN {sn['trough']:.0f}（150 以上）、B {sb['trough']:.0f} → {'○' if f1 else '×'}")
-    print(f"- F2 並んで暮らす：両方いた seed BN {sn['both']}（4 以上）、負けた側が消えた Tick BN {sn['gone']:.0f}・"
-          f"B {sb['gone']:.0f}（2 倍以上） → {'○' if f2 else '×'}")
+    print(f"- F2 並んで暮らす：両方いた seed BN {sn['both']}（4 以上）、負けた側が消えた Tick BN {sn['gone']:.0f}"
+          f"（{bar:.0f} 以上。B はこの数え方で {sb['gone']:.0f}） → {'○' if f2 else '×'}")
     seeds = sorted(data[BN])
     per = {arm: {s: (near_share(window(data[arm][s], 150000, END))
                      if both_present(window(data[arm][s], 150000, END)) else None) for s in seeds}
