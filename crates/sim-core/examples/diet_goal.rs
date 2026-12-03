@@ -35,9 +35,11 @@
 //! faster, the same as config/standard-20261202.json.
 //! STD1203 stands for the standard chosen on 2026-12-03 (Issue #92): STD1202 with the toxic
 //! plant bonus 0.5 from resistance 0.5, the same as config/standard-20261203.json.
+//! Issue #88 stage 1: IC the animals present at the start take a red color with the toxic trait
+//! and a blue-green one without it; TF<n> offspring flip the toxic trait with probability n/1000.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
-    config::{DietGeneSettings, HerbivoreRiskSettings, UnifiedBodySettings},
+    config::{DietGeneSettings, HerbivoreRiskSettings, TraitFounderColors, UnifiedBodySettings},
     SimulationConfig, World,
 };
 
@@ -123,6 +125,21 @@ fn config_for(arm: &str) -> SimulationConfig {
                 u.prey_memory_separate = false;
                 u.prey_learning_gain = 0.;
                 u.prey_safe_meal_relief = 0.;
+            }
+            // Issue #88 stage 1: IC the animals present at the start are red with the toxic
+            // trait and blue-green without it (initial condition only).
+            "IC" => {
+                c.animal_toxin.trait_founder_colors = Some(TraitFounderColors {
+                    toxic: [0.80, 0.19, 0.13],
+                    non_toxic: [0.25, 0.71, 0.65],
+                    spread: 0.05,
+                });
+            }
+            // Issue #88 stage 1: TF<n> offspring take the opposite toxic trait with probability
+            // n/1000.
+            t if t.len() > 2 && &t[..2] == "TF" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.animal_toxin.herbivore_toxic_mutation_probability =
+                    f64::from(t[2..].parse::<u32>().unwrap()) / 1000.;
             }
             // Issue #93: NH<n> animals below diet value n/100 never start a chase (needs UN<n>).
             t if t.len() > 2 && &t[..2] == "NH" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
