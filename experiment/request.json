@@ -1,0 +1,4 @@
+{"name":"carn-few-s0b","check":true,
+ "builds":[{"id":"a","sha":"e98484a0fe8cc534b09ca8e904d68b4ff876b390","example":"diet_goal"},{"id":"b","sha":"e98484a0fe8cc534b09ca8e904d68b4ff876b390","example":"diet_goal"}],
+ "runs":[{"build":"a","arms":["STD1203"],"seeds":[90001,90002,90003,90004,90005,90006,90007,90008],"ticks":200000,"extra":["500"]},
+         {"build":"b","arms":["STD1203"],"seeds":[90009,90010,90011,90012,90013,90014,90015,90016],"ticks":200000,"extra":["500"]}]}
