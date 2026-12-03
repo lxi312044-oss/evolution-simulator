@@ -150,6 +150,15 @@ pub struct UnifiedDebug {
     pub hg_deaths: [[u64; HG_DEATH_COUNT]; 3],
     pub hg_death_age: [u64; 3],
     pub hg_death_toxin_damage: [f64; 3],
+    /// Issue #88 stage 0 (observation): by mimicry group (`MB_*`): animal-ticks at the
+    /// censuses; animal-ticks sampled every `MB_AVOID_TICKS` with at least one other hunter
+    /// (diet value 0.3 and above), and the share of those hunters whose memory refuses the
+    /// animal's color summed over the same animal-ticks; events by the group at the last census
+    /// (`MB_CHASED`, `MB_KILLED`, `MB_BORN`, `MB_DIED`).
+    pub mb_ticks: [u64; MB_COUNT],
+    pub mb_hunted_ticks: [u64; MB_COUNT],
+    pub mb_avoid: [f64; MB_COUNT],
+    pub mb_events: [[u64; 4]; MB_COUNT],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -209,6 +218,27 @@ pub const GATE_RESERVE_N: usize = 8;
 pub const GATE_TRANSFER_E: usize = 9;
 pub const GATE_BORN: usize = 10;
 pub const GATE_COUNT: usize = 11;
+
+/// Issue #88 stage 0 (observation): animals at each mimicry census, by the inherited toxic
+/// trait and color: defended (toxin stock at least the mimicry `DEFENDED_STOCK`), toxic trait
+/// but not defended, and without the toxic trait by the color distance to the nearest defended
+/// animal (below 0.1, 0.1 to 0.25, 0.25 to 0.5, 0.5 and more, no defended animal).
+pub const MB_DEFENDED: usize = 0;
+pub const MB_TOXIC_TRAIT: usize = 1;
+pub const MB_NEAR0: usize = 2;
+pub const MB_NEAR1: usize = 3;
+pub const MB_FAR0: usize = 4;
+pub const MB_FAR1: usize = 5;
+pub const MB_NONE: usize = 6;
+pub const MB_COUNT: usize = 7;
+/// Events counted by the group at the last census: a chase aimed at the animal, its kill, a
+/// birth (as parent), its death.
+pub const MB_CHASED: usize = 0;
+pub const MB_KILLED: usize = 1;
+pub const MB_BORN: usize = 2;
+pub const MB_DIED: usize = 3;
+/// Ticks between samples of the hunters' color avoidance (a multiple of the census ticks).
+const MB_AVOID_TICKS: u64 = 500;
 
 /// Issue #93 stage 0b (observation): what took the last HP of an animal that died at zero HP
 /// without being killed: hunger, toxin, or no record (another source).
@@ -328,6 +358,9 @@ pub struct UnifiedBook {
     /// Issue #93 stage 0b (observation): generations in a row at diet value 0.5 or above, for
     /// living animals at 0.5 or above born in the run (absent: one).
     pub(super) hunter_gen: BTreeMap<EntityId, u32>,
+    /// Issue #88 stage 0 (observation): mimicry group (`MB_*`) of each animal at the last
+    /// census.
+    pub(super) mimic_group: BTreeMap<EntityId, u8>,
     /// Issue #90 stage 0 (observation): why the last `unified_choose_prey` call did or did
     /// not hunt (`WHY_*`).
     pub(super) why: usize,
@@ -434,6 +467,76 @@ impl World {
             self.tick
         };
         self.unified.hunter_lineage.insert(child, founded);
+    }
+
+    /// Issue #88 stage 0 (observation): at the mimicry census, put every animal in its group
+    /// (`MB_*`) and add its animal-ticks; every `MB_AVOID_TICKS`, also the share of the other
+    /// hunters (diet value 0.3 and above) whose memory refuses its color.
+    pub(super) fn unified_mimic_census(&mut self) {
+        use super::animal_toxin::visible_color;
+        use super::plant_color_learning::color_distance;
+        let Some(u) = self.unified_settings().filter(|_| observing(&self.config)) else {
+            return;
+        };
+        let defended = self.defended_colors();
+        let ticks = super::species::CENSUS_TICKS;
+        let sample = self.tick.is_multiple_of(MB_AVOID_TICKS);
+        let n = self.animals.items.len();
+        let hunters: Vec<usize> = (0..n)
+            .filter(|&i| {
+                diet_level(
+                    self.diet_value(self.animals.items[i].id, false)
+                        .unwrap_or(0.),
+                ) > 0
+            })
+            .collect();
+        let mut groups = BTreeMap::new();
+        for j in 0..n {
+            let id = self.animals.items[j].id;
+            let color = visible_color(self.animals.items[j].genes.body_color);
+            let nearest = defended
+                .iter()
+                .map(|&d| color_distance(color, d))
+                .min_by(f64::total_cmp);
+            let g = if self.herbivore_toxin_stock(id) >= super::mimicry::DEFENDED_STOCK {
+                MB_DEFENDED
+            } else if self.herbivore_is_toxic(id) {
+                MB_TOXIC_TRAIT
+            } else {
+                match nearest {
+                    None => MB_NONE,
+                    Some(d) if d < 0.1 => MB_NEAR0,
+                    Some(d) if d < 0.25 => MB_NEAR1,
+                    Some(d) if d < 0.5 => MB_FAR0,
+                    Some(_) => MB_FAR1,
+                }
+            };
+            self.unified.debug.mb_ticks[g] += ticks;
+            let others = hunters.iter().filter(|&&i| i != j).count();
+            if sample && others > 0 {
+                let refusing = if u.prey_color_learning {
+                    let refuses = |&&i: &&usize| {
+                        i != j && !self.unified_allows_color(i, color, u.prey_memory_separate)
+                    };
+                    hunters.iter().filter(refuses).count()
+                } else {
+                    0
+                };
+                let d = &mut self.unified.debug;
+                d.mb_hunted_ticks[g] += MB_AVOID_TICKS;
+                d.mb_avoid[g] += refusing as f64 / others as f64 * MB_AVOID_TICKS as f64;
+            }
+            groups.insert(id, g as u8);
+        }
+        self.unified.mimic_group = groups;
+    }
+
+    /// Issue #88 stage 0 (observation): count `event` (`MB_CHASED` and so on) for animal `id`
+    /// by its group at the last census (none if it was born since).
+    pub(super) fn unified_mimic_event(&mut self, id: EntityId, event: usize) {
+        if let Some(&g) = self.unified.mimic_group.get(&id) {
+            self.unified.debug.mb_events[usize::from(g)][event] += 1;
+        }
     }
 
     /// Issue #93 stage 0b (observation): record the generations in a row at diet value 0.5 or
@@ -844,9 +947,10 @@ impl World {
                 return None;
             }
         }
-        self.unified
-            .chasing
-            .insert(id, self.animals.items[nearest].id);
+        let prey_id = self.animals.items[nearest].id;
+        self.unified.chasing.insert(id, prey_id);
+        // Issue #88 stage 0 (observation).
+        self.unified_mimic_event(prey_id, MB_CHASED);
         self.unified.debug.hunt_ticks += 1;
         self.unified.why = WHY_HUNT;
         // Issue #91 stage 0 (observation).
@@ -1244,6 +1348,8 @@ impl World {
             if let Some(g) = hunter_group {
                 self.unified.debug.hg_kills[g] += 1;
             }
+            // Issue #88 stage 0 (observation).
+            self.unified_mimic_event(self.animals.items[j].id, MB_KILLED);
             self.unified.chasing.remove(&hunter_id);
             if bonus_n > 0. || bonus_e > 0. {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);

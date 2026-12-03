@@ -58,6 +58,9 @@ impl World {
             d.hg_death_toxin_damage[g] += self.animals.items[i].lifetime_toxin_damage;
         }
         self.unified.hunter_gen.remove(&id);
+        // Issue #88 stage 0 (observation).
+        self.unified_mimic_event(id, super::unified::MB_DIED);
+        self.unified.mimic_group.remove(&id);
         toxic
     }
 }

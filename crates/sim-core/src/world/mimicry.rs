@@ -139,6 +139,8 @@ impl World {
                 .collect();
         }
         self.mimicry.defended_colors = defended;
+        // Issue #88 stage 0 (observation): the one-body groups by toxic trait and color.
+        self.unified_mimic_census();
     }
 
     /// Issue #85 (observation): group of animal `id` at the last census (only kept while the

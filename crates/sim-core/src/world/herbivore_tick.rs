@@ -2130,6 +2130,8 @@ impl World {
             if let Some(g) = self.hunter_group(parent_id) {
                 self.unified.debug.hg_births[g] += 1;
             }
+            // Issue #88 stage 0 (observation).
+            self.unified_mimic_event(parent_id, super::unified::MB_BORN);
             self.diet_record_birth(parent_id, false, id, child_diet, false);
             // Stage 3 (observation): hunter lineage of the newborn.
             self.unified_record_hunter_lineage(id, parent_id);

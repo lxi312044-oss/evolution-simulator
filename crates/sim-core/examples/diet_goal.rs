@@ -544,8 +544,34 @@ fn header() -> String {
         h.extend(HG_DEATH_NAMES.map(|k| format!("hg_{g}_death_{k}")));
         h.extend(["age_at_death_sum", "death_toxin_damage"].map(|k| format!("hg_{g}_{k}")));
     }
+    // Issue #88 stage 0 (observation): mimicry groups by toxic trait and color.
+    for g in MB_NAMES {
+        h.extend(
+            [
+                "ticks",
+                "hunted_ticks",
+                "avoid",
+                "chased",
+                "killed",
+                "born",
+                "died",
+            ]
+            .map(|k| format!("mb_{g}_{k}")),
+        );
+    }
     h.join(",")
 }
+
+/// Issue #88 stage 0: mimicry groups (`MB_*`), in their order.
+const MB_NAMES: [&str; 7] = [
+    "defended",
+    "toxic_trait",
+    "near0",
+    "near1",
+    "far0",
+    "far1",
+    "none",
+];
 
 /// Issue #93 stage 0b: generation groups of hunters (`HG_*`), in their order.
 const HG_NAMES: [&str; 3] = ["new", "mid", "old"];
@@ -827,6 +853,13 @@ fn main() {
                 row.extend(u.hg_deaths[g].iter().map(|n| n.to_string()));
                 row.push(u.hg_death_age[g].to_string());
                 row.push(format!("{:.4}", u.hg_death_toxin_damage[g]));
+            });
+            // Issue #88 stage 0 (observation).
+            (0..7).for_each(|g| {
+                row.push(u.mb_ticks[g].to_string());
+                row.push(u.mb_hunted_ticks[g].to_string());
+                row.push(format!("{:.4}", u.mb_avoid[g]));
+                row.extend(u.mb_events[g].iter().map(|n| n.to_string()));
             });
             println!("{}", row.join(","));
         }

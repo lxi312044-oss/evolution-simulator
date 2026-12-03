@@ -834,6 +834,23 @@ fn hunter_generation_counts_add_up() {
     assert_eq!(d.hg_ticks[HG_MID] + d.hg_ticks[HG_OLD], 0);
 }
 
+/// Issue #88 stage 0 (observation): the mimicry groups by toxic trait and color hold every
+/// animal-tick of the census, and their events stay within the totals.
+#[test]
+fn mimicry_groups_hold_every_census_tick() {
+    use super::unified::{MB_CHASED, MB_KILLED};
+    let mut w = fixture(0.3);
+    w.step(300).unwrap();
+    let census: u64 = w.predator_mimicry().exposure.iter().sum();
+    let d = &w.unified.debug;
+    assert!(census > 0, "no census was taken");
+    assert_eq!(d.mb_ticks.iter().sum::<u64>(), census);
+    let chased: u64 = d.mb_events.iter().map(|e| e[MB_CHASED]).sum();
+    assert!(chased <= d.chase_starts.iter().sum::<u64>());
+    let killed: u64 = d.mb_events.iter().map(|e| e[MB_KILLED]).sum();
+    assert!(killed <= d.kills_by_class.iter().sum::<u64>());
+}
+
 /// Issue #91 (opt-in): with `fear_only_stronger`, a hunting stranger with a lower diet value is
 /// no threat; one with a higher value still is. Off by default and not written into the config.
 #[test]
