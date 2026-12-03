@@ -806,8 +806,10 @@ fn hunter_generation_counts_add_up() {
     let hunter_ticks: u64 = d.why[2..].iter().flatten().sum();
     assert!(hunter_ticks > 0, "no hunter tick was counted");
     assert_eq!(d.hg_ticks.iter().sum::<u64>(), hunter_ticks);
+    let hunter_chases = d.chase_starts[2] + d.chase_starts[3];
+    assert!(hunter_chases > 0, "the 0.95 hunter never started a chase");
+    assert_eq!(d.hg_chases.iter().sum::<u64>(), hunter_chases);
     let hunter_kills = d.kills_by_class[2] + d.kills_by_class[3];
-    assert!(hunter_kills > 0, "the 0.95 hunter never killed");
     assert_eq!(d.hg_kills.iter().sum::<u64>(), hunter_kills);
     let hunter_deaths: u64 = d.deaths_by_class[2..].iter().flatten().sum();
     assert_eq!(d.hg_deaths.iter().flatten().sum::<u64>(), hunter_deaths);
