@@ -536,7 +536,7 @@ fn header() -> String {
         h.extend(HG_STATE_NAMES.map(|k| format!("hg_{g}_{k}")));
         h.extend(["gain", "chases", "kills", "births"].map(|k| format!("hg_{g}_{k}")));
         h.extend(HG_DEATH_NAMES.map(|k| format!("hg_{g}_death_{k}")));
-        h.extend(["death_age", "death_toxin_damage"].map(|k| format!("hg_{g}_{k}")));
+        h.extend(["age_at_death_sum", "death_toxin_damage"].map(|k| format!("hg_{g}_{k}")));
     }
     h.join(",")
 }
