@@ -1,0 +1,3 @@
+{"name":"carn-few-s0b-check","check":true,
+ "builds":[{"id":"c","sha":"74faab0bed7f93a8fefa0de6ad07e291d4cec584","example":"diet_goal"}],
+ "runs":[{"build":"c","arms":["STD1203"],"seeds":[90001],"ticks":30000,"extra":["500"]}]}
