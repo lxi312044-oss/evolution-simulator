@@ -342,7 +342,7 @@ impl World {
                 speed,
                 vision,
                 feeding_range: h.feeding_range,
-                body_color: crate::animals::color::initial(self.config.seed, id.index as u64),
+                body_color: self.founder_body_color(id),
                 fear: 0.45 + 0.4 * self.rng.unit(),
                 aggression: 0.15 + 0.6 * self.rng.unit(),
                 toxin_resistance: self.config.toxin.initial_resistance as f32,

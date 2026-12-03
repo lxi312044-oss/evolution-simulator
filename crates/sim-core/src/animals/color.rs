@@ -36,6 +36,17 @@ pub fn initial(seed: u64, id: u64) -> BodyColor {
         0.13 + 0.52 * unit(s ^ 2),
     )
 }
+/// Issue #88 stage 1: founder color around `base`, each channel offset uniformly within
+/// `spread`, from the same stateless stream as [`initial`] (no ecology RNG draws).
+pub fn initial_around(seed: u64, id: u64, base: [f32; 3], spread: f32) -> BodyColor {
+    let s = seed ^ id.wrapping_mul(0x517cc1b727220a95);
+    let offset = |k: u64| (unit(s ^ k) * 2. - 1.) * spread;
+    BodyColor::new(
+        base[0] + offset(0),
+        base[1] + offset(1),
+        base[2] + offset(2),
+    )
+}
 pub fn inherit_with_flags(
     parent: BodyColor,
     seed: u64,

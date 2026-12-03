@@ -230,6 +230,29 @@ impl World {
         }
     }
 
+    /// Issue #88 stage 1 (opt-in): the body color of an animal present at the start. With
+    /// `trait_founder_colors` it follows the founder's toxic trait; otherwise the usual color.
+    pub(super) fn founder_body_color(&self, id: EntityId) -> crate::animals::color::BodyColor {
+        let index = u64::from(id.index);
+        match &self.config.animal_toxin.trait_founder_colors {
+            Some(c)
+                if self
+                    .config
+                    .animal_toxin
+                    .herbivore_toxic_initial_fraction
+                    .is_some() =>
+            {
+                let base = if self.herbivore_is_toxic(id) {
+                    c.toxic
+                } else {
+                    c.non_toxic
+                };
+                crate::animals::color::initial_around(self.config.seed, index, base, c.spread)
+            }
+            _ => crate::animals::color::initial(self.config.seed, index),
+        }
+    }
+
     pub(super) fn produce_herbivore_toxins(&mut self) -> Result<(), String> {
         let types = type_count(&self.config.toxin);
         let decay = self.config.animal_toxin.herbivore_toxin_decay_per_tick;
@@ -1121,6 +1144,45 @@ impl World {
 mod tests {
     use super::*;
     use crate::config::SimulationConfig;
+
+    /// Issue #88 stage 1 (opt-in): founders take their color from their toxic trait; without
+    /// the setting founder colors are the usual ones, and the setting is not serialized.
+    #[test]
+    fn trait_founder_colors_follow_the_toxic_trait() {
+        use crate::config::TraitFounderColors;
+        let make = |colors: Option<TraitFounderColors>| {
+            let mut cfg = SimulationConfig::default();
+            cfg.initial_population.plants = 0;
+            cfg.initial_population.herbivores = 40;
+            cfg.initial_population.carnivores = 0;
+            cfg.animal_toxin.herbivore_toxic_initial_fraction = Some(0.5);
+            cfg.animal_toxin.trait_founder_colors = colors;
+            World::new(cfg).unwrap()
+        };
+        let text = serde_json::to_string(&make(None).config.animal_toxin).unwrap();
+        assert!(!text.contains("trait_founder_colors"));
+        let plain = make(None);
+        for a in &plain.animals.items {
+            let usual = crate::animals::color::initial(plain.config.seed, u64::from(a.id.index));
+            assert_eq!(a.genes.body_color, usual);
+        }
+        let (toxic, non_toxic) = ([0.8, 0.2, 0.1], [0.2, 0.7, 0.6]);
+        let w = make(Some(TraitFounderColors {
+            toxic,
+            non_toxic,
+            spread: 0.05,
+        }));
+        let mut seen = [false; 2];
+        for a in &w.animals.items {
+            let is_toxic = w.herbivore_is_toxic(a.id);
+            seen[usize::from(is_toxic)] = true;
+            let base = if is_toxic { toxic } else { non_toxic };
+            for (v, b) in a.genes.body_color.rgb().iter().zip(base) {
+                assert!((v - b).abs() <= 0.05 + 1e-6, "{v} is not near {b}");
+            }
+        }
+        assert_eq!(seen, [true, true], "both traits among the founders");
+    }
 
     fn world() -> World {
         let mut cfg = SimulationConfig::default();

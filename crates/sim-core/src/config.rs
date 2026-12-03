@@ -253,6 +253,22 @@ pub struct AnimalToxinSettings {
     /// the toxin stays in the herbivore. 0 = always moves (previous behavior).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub plant_toxin_transfer_threshold: f64,
+    /// Issue #88 stage 1 (opt-in, initial condition only): the animals present at the start
+    /// take their body color from their toxic trait (needs `herbivore_toxic_initial_fraction`).
+    /// Offspring colors inherit and mutate as usual. Absent = founder colors do not depend on
+    /// the trait (previous behavior).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trait_founder_colors: Option<TraitFounderColors>,
+}
+
+/// Issue #88 stage 1: founder body colors by toxic trait. Each channel is the given value plus
+/// a uniform offset in [-spread, spread] (clamped to 0..=1), from the stateless color stream.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TraitFounderColors {
+    pub toxic: [f32; 3],
+    pub non_toxic: [f32; 3],
+    pub spread: f32,
 }
 
 impl AnimalToxinSettings {
@@ -266,6 +282,7 @@ impl AnimalToxinSettings {
             && self.herbivore_toxic_initial_fraction.is_none()
             && self.herbivore_toxic_mutation_probability == 0.
             && self.plant_toxin_transfer_threshold == 0.
+            && self.trait_founder_colors.is_none()
     }
 }
 
