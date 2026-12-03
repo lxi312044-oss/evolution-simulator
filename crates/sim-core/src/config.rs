@@ -173,6 +173,10 @@ pub struct UnifiedBodySettings {
     /// movement energy for the longer step. 0 = not used, otherwise 1..3.
     #[serde(skip_serializing_if = "is_zero_f64")]
     pub chase_speed_multiplier: f64,
+    /// Issue #93 (opt-in): an animal with a diet value below this never starts a chase. As
+    /// prey it still flees and fights back. 0 = not used, otherwise up to 1.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hunt_min_diet: f64,
 }
 
 impl Default for UnifiedBodySettings {
@@ -196,6 +200,7 @@ impl Default for UnifiedBodySettings {
             hunt_first_reserve: 0.,
             fear_only_stronger: false,
             chase_speed_multiplier: 0.,
+            hunt_min_diet: 0.,
         }
     }
 }
@@ -1417,6 +1422,12 @@ impl SimulationConfig {
                 {
                     return Err(
                         "追跡中の速さの倍率（chase_speed_multiplier）は0（使わない）か1から3で指定してください。"
+                            .into(),
+                    );
+                }
+                if !(0.0..=1.0).contains(&u.hunt_min_diet) {
+                    return Err(
+                        "狩りを始める食性の値の下限（hunt_min_diet）は0から1で指定してください。"
                             .into(),
                     );
                 }

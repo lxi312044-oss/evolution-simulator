@@ -706,6 +706,11 @@ impl World {
         // Issue #90 stage 0 (observation): set before each way out.
         self.unified.why = WHY_NO_PREY;
         let own = *self.unified.values.get(i)?;
+        // Issue #93 (opt-in): below `hunt_min_diet` an animal never starts a chase (counted as
+        // finding no prey).
+        if own < u.hunt_min_diet {
+            return None;
+        }
         let id = self.animals.items[i].id;
         let other = u.prey_other_species || u.prey_non_kin;
         let eligible = |w: &World, j: usize| {

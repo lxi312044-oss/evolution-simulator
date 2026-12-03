@@ -114,6 +114,12 @@ fn config_for(arm: &str) -> SimulationConfig {
                 u.expect("CH<n> needs UN<n>").chase_speed_multiplier =
                     f64::from(t[2..].parse::<u32>().unwrap()) / 100.;
             }
+            // Issue #93: NH<n> animals below diet value n/100 never start a chase (needs UN<n>).
+            t if t.len() > 2 && &t[..2] == "NH" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                u.expect("NH<n> needs UN<n>").hunt_min_diet =
+                    f64::from(t[2..].parse::<u32>().unwrap()) / 100.;
+            }
             // Issue #91: FS fear only hunting strangers at least as high in diet value.
             "FS" => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());

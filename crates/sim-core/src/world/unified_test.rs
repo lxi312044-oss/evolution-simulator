@@ -123,6 +123,21 @@ fn stage_1b_settings_are_not_serialized_when_off() {
     }
 }
 
+/// Issue #93 (opt-in): an animal below `hunt_min_diet` never starts a chase; at or above it,
+/// it hunts as before. The setting is not serialized while unused.
+#[test]
+fn hunt_min_diet_stops_animals_below_it_from_hunting() {
+    let mut below = fixture_1b(|c| unified_mut(c).hunt_min_diet = 0.99);
+    below.step(40).unwrap();
+    assert_eq!(below.unified.debug.hunt_ticks, 0);
+    assert_eq!(below.unified.debug.bites, 0);
+    let mut above = fixture_1b(|c| unified_mut(c).hunt_min_diet = 0.9);
+    above.step(40).unwrap();
+    assert!(above.unified.debug.hunt_ticks > 0, "never hunted");
+    let text = serde_json::to_string(&UnifiedBodySettings::default()).unwrap();
+    assert!(!text.contains("hunt_min_diet"));
+}
+
 #[test]
 fn bite_damage_scales_with_the_value() {
     let mut w = fixture_1b(|c| unified_mut(c).max_bite_damage = 10.);
