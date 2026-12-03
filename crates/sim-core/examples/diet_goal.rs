@@ -114,6 +114,16 @@ fn config_for(arm: &str) -> SimulationConfig {
                 u.expect("CH<n> needs UN<n>").chase_speed_multiplier =
                     f64::from(t[2..].parse::<u32>().unwrap()) / 100.;
             }
+            // Issue #88: LX turns the hunters' prey color learning off, with the settings that
+            // need it (the control without color avoidance; needs UN<n>). Prey toxins stay.
+            "LX" => {
+                let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
+                let u = u.expect("LX needs UN<n>");
+                u.prey_color_learning = false;
+                u.prey_memory_separate = false;
+                u.prey_learning_gain = 0.;
+                u.prey_safe_meal_relief = 0.;
+            }
             // Issue #93: NH<n> animals below diet value n/100 never start a chase (needs UN<n>).
             t if t.len() > 2 && &t[..2] == "NH" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 let u = c.diet_gene.as_mut().and_then(|d| d.unified.as_mut());
