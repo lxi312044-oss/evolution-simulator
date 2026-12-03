@@ -596,6 +596,9 @@ impl World {
                 // Issue #92 stage 0 (observation): resistance of the animal.
                 let genes = &self.animals.items[i].genes;
                 let resistance = [genes.toxin_resistance, genes.typed_resistance[1]];
+                // Issue #93 stage 0b (observation): the hunter's generation group.
+                let group = self.hunter_group(self.animals.items[i].id);
+                let value = self.unified_value(i);
                 // Issue #93 stage 0 (observation): body and state of the animal.
                 let a = &self.animals.items[i];
                 let stomach_n = self.resources.nutrient_balance(a.stomach).unwrap_or(0.);
@@ -610,9 +613,27 @@ impl World {
                     stomach_n / h.stomach_capacity_n,
                     f64::from(a.hp / a.genes.adult_max_hp),
                 ];
+                let hunter_state = [
+                    value,
+                    f64::from(a.genes.speed),
+                    f64::from(a.genes.vision),
+                    f64::from(a.genes.adult_max_hp),
+                    f64::from(a.genes.aggression),
+                    f64::from(a.genes.fear),
+                    f64::from(a.genes.toxin_resistance),
+                    risk_reserve_fraction,
+                    f64::from(a.age),
+                ];
                 let d = &mut self.unified.debug;
                 for (sum, x) in d.state_sum[class].iter_mut().zip(state) {
                     *sum += x;
+                }
+                if let Some(g) = group {
+                    d.hg_ticks[g] += 1;
+                    d.hg_why[g][why] += 1;
+                    for (sum, x) in d.hg_state[g].iter_mut().zip(hunter_state) {
+                        *sum += x;
+                    }
                 }
                 d.chase_fled[class] += u64::from(fled_chase);
                 for (sum, r) in d.resistance_sum[class].iter_mut().zip(resistance) {
@@ -1036,6 +1057,10 @@ impl World {
                             gained;
                         self.unified.debug.plant_energy_by_class[super::unified::why_class(v)] +=
                             gained;
+                        // Issue #93 stage 0b (observation).
+                        if let Some(g) = self.hunter_group(self.animals.items[i].id) {
+                            self.unified.debug.hg_gain[g] += gained;
+                        }
                     }
                     self.record_energy(
                         self.animals.items[i].id,
@@ -1163,6 +1188,11 @@ impl World {
                         }
                         let hp_before = animal.hp;
                         animal.hp -= step.damage;
+                        // Issue #93 stage 0b (observation): toxin took the last HP.
+                        if hp_before > 0. && animal.hp <= 0. {
+                            let zero = super::unified::ZERO_TOXIN;
+                            self.death_causes.zeroed_by.insert(animal.id, zero);
+                        }
                         if health_observed {
                             self.health_trace.as_mut().unwrap().record(self.tick,animal,&self.resources,
                                 "toxin",Some(hp_before),serde_json::json!({"type":toxin_type,"damage":step.damage,"load_before":load}));
@@ -1195,6 +1225,11 @@ impl World {
                 }
                 let hp_before = animal.hp;
                 animal.hp -= result.damage;
+                // Issue #93 stage 0b (observation): toxin took the last HP.
+                if hp_before > 0. && animal.hp <= 0. {
+                    let zero = super::unified::ZERO_TOXIN;
+                    self.death_causes.zeroed_by.insert(animal.id, zero);
+                }
                 if health_observed {
                     self.health_trace.as_mut().unwrap().record(
                         self.tick,
@@ -1280,6 +1315,11 @@ impl World {
                     (hp_max * h.starvation_hp_fraction) as f64;
                 let hp_before = self.animals.items[i].hp;
                 self.animals.items[i].hp -= hp_max * h.starvation_hp_fraction;
+                // Issue #93 stage 0b (observation): hunger took the last HP.
+                if hp_before > 0. && self.animals.items[i].hp <= 0. {
+                    let (id, zero) = (self.animals.items[i].id, super::unified::ZERO_HUNGER);
+                    self.death_causes.zeroed_by.insert(id, zero);
+                }
                 if health_observed {
                     self.health_trace.as_mut().unwrap().record(self.tick,&self.animals.items[i],&self.resources,
                         "starvation",Some(hp_before),serde_json::json!({"damage":hp_max*h.starvation_hp_fraction,"reserve_e":energy}));
@@ -2085,9 +2125,15 @@ impl World {
                 use super::unified::why_class;
                 self.unified.debug.births_by_class[why_class(p)][why_class(c)] += 1;
             }
+            // Issue #93 stage 0b (observation): births by the parent's generation group, and the
+            // newborn's generations at 0.5 or above.
+            if let Some(g) = self.hunter_group(parent_id) {
+                self.unified.debug.hg_births[g] += 1;
+            }
             self.diet_record_birth(parent_id, false, id, child_diet, false);
             // Stage 3 (observation): hunter lineage of the newborn.
             self.unified_record_hunter_lineage(id, parent_id);
+            self.unified_record_hunter_gen(id, parent_id);
             self.record_energy(
                 id,
                 "birth",

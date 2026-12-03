@@ -134,6 +134,22 @@ pub struct UnifiedDebug {
     /// Issue #93 stage 0: sums of body and state over the animal-ticks of each diet class
     /// (`STATE_*`; divide by those ticks for the mean).
     pub state_sum: [[f64; STATE_COUNT]; 4],
+    /// Issue #93 stage 0b (observation): deaths at zero HP that were not kills, by diet class
+    /// and by what took the last HP (`ZERO_*`).
+    pub zero_hp_deaths: [[u64; 3]; 4],
+    /// Issue #93 stage 0b: hunters by generation group (`HG_*`): animal-ticks, what they did,
+    /// body and state sums, energy gained, chases started, kills, births, deaths by cause
+    /// (`HG_DEATH_COUNT`), the sum of ages at death and of the toxin damage of their lives.
+    pub hg_ticks: [u64; 3],
+    pub hg_why: [[u64; WHY_COUNT]; 3],
+    pub hg_state: [[f64; HG_STATE_COUNT]; 3],
+    pub hg_gain: [f64; 3],
+    pub hg_chases: [u64; 3],
+    pub hg_kills: [u64; 3],
+    pub hg_births: [u64; 3],
+    pub hg_deaths: [[u64; HG_DEATH_COUNT]; 3],
+    pub hg_death_age: [u64; 3],
+    pub hg_death_toxin_damage: [f64; 3],
 }
 
 /// Issue #90 stage 0 (observation): why an animal hunted or did not, in the order checked.
@@ -193,6 +209,25 @@ pub const GATE_RESERVE_N: usize = 8;
 pub const GATE_TRANSFER_E: usize = 9;
 pub const GATE_BORN: usize = 10;
 pub const GATE_COUNT: usize = 11;
+
+/// Issue #93 stage 0b (observation): what took the last HP of an animal that died at zero HP
+/// without being killed: hunger, toxin, or no record (another source).
+pub const ZERO_HUNGER: usize = 0;
+pub const ZERO_TOXIN: usize = 1;
+pub const ZERO_UNKNOWN: usize = 2;
+
+/// Issue #93 stage 0b (observation): hunters (diet value 0.5 and above) by how many generations
+/// in a row their line has been at 0.5 or above: one (the parent was below 0.5, or an animal of
+/// the start), two to four, five and more.
+pub const HG_NEW: usize = 0;
+pub const HG_MID: usize = 1;
+pub const HG_OLD: usize = 2;
+/// Hunter deaths by cause, in this order: killed by an animal below 0.5, killed by a hunter,
+/// age, hunger, toxin, zero HP of no record.
+pub const HG_DEATH_COUNT: usize = 6;
+/// Hunter body and state summed over animal-ticks, in this order: diet value, speed, vision,
+/// adult maximum HP, aggression, fear, toxin resistance, reserve fraction, age.
+pub const HG_STATE_COUNT: usize = 9;
 
 /// Issue #93 stage 0 (observation): body and state summed over animal-ticks, in this order:
 /// the genes adult maximum HP, speed, vision, aggression and fear, then age, reserve fraction,
@@ -290,6 +325,9 @@ pub struct UnifiedBook {
     /// Stage 3 (observation): for each living hunter (diet value 0.3 or above), the tick its
     /// hunter lineage was founded (birth of a hunter to a non-hunter parent); absent = 0.
     pub(super) hunter_lineage: BTreeMap<EntityId, u64>,
+    /// Issue #93 stage 0b (observation): generations in a row at diet value 0.5 or above, for
+    /// living animals at 0.5 or above born in the run (absent: one).
+    pub(super) hunter_gen: BTreeMap<EntityId, u32>,
     /// Issue #90 stage 0 (observation): why the last `unified_choose_prey` call did or did
     /// not hunt (`WHY_*`).
     pub(super) why: usize,
@@ -396,6 +434,39 @@ impl World {
             self.tick
         };
         self.unified.hunter_lineage.insert(child, founded);
+    }
+
+    /// Issue #93 stage 0b (observation): record the generations in a row at diet value 0.5 or
+    /// above of a newborn (after its diet value is set).
+    pub(super) fn unified_record_hunter_gen(&mut self, child: EntityId, parent: EntityId) {
+        if !observing(&self.config) {
+            return;
+        }
+        let value = |w: &World, id| w.diet_value(id, false).unwrap_or(0.);
+        if value(self, child) < 0.5 {
+            return;
+        }
+        let gen = if value(self, parent) >= 0.5 {
+            self.unified.hunter_gen.get(&parent).copied().unwrap_or(1) + 1
+        } else {
+            1
+        };
+        self.unified.hunter_gen.insert(child, gen);
+    }
+
+    /// Issue #93 stage 0b (observation): the generation group (`HG_*`) of animal `id`, or None
+    /// below diet value 0.5.
+    pub(super) fn hunter_group(&self, id: EntityId) -> Option<usize> {
+        if !observing(&self.config) || self.diet_value(id, false).unwrap_or(0.) < 0.5 {
+            return None;
+        }
+        Some(
+            match self.unified.hunter_gen.get(&id).copied().unwrap_or(1) {
+                0 | 1 => HG_NEW,
+                2..=4 => HG_MID,
+                _ => HG_OLD,
+            },
+        )
     }
 
     /// Stage 3 (observation): living hunters (diet value 0.3 or above) by the founding tick of
@@ -775,6 +846,10 @@ impl World {
         self.unified.why = WHY_HUNT;
         // Issue #91 stage 0 (observation).
         self.unified.debug.chase_starts[why_class(own)] += 1;
+        // Issue #93 stage 0b (observation).
+        if let Some(g) = self.hunter_group(id) {
+            self.unified.debug.hg_chases[g] += 1;
+        }
         // Issue #91 stage 1 (observation): could the hunter catch the prey fleeing? With
         // `chase_speed_multiplier`, at its chase speed.
         let flee = self.config.herbivores.predator_flee_speed_multiplier;
@@ -1053,6 +1128,8 @@ impl World {
         };
         let level = diet_level(value);
         let class = why_class(value);
+        // Issue #93 stage 0b (observation): the hunter's generation group.
+        let hunter_group = self.hunter_group(hunter.id);
         let (stomach, reserve) = (hunter.stomach, hunter.reserve);
         let (source, prey_reserve) = (prey.body, prey.reserve);
         let cell = self.land.cell_index(
@@ -1103,6 +1180,9 @@ impl World {
             w.unified.debug.meat_energy += kept_e;
             w.unified.debug.meat_energy_by_level[level] += kept_e;
             w.unified.debug.meat_energy_by_class[class] += kept_e;
+            if let Some(g) = hunter_group {
+                w.unified.debug.hg_gain[g] += kept_e;
+            }
             Ok((n, e))
         };
         let (bite_n, bite_e) = (c.bite_nutrients, c.bite_energy);
@@ -1151,6 +1231,14 @@ impl World {
             let prey_value = self.diet_value(self.animals.items[j].id, false);
             self.unified.debug.kills_matrix[why_class(value)]
                 [why_class(prey_value.unwrap_or(0.))] += 1;
+            // Issue #93 stage 0b (observation): hunters killed, by the killer's diet value,
+            // and kills by the hunter's generation group.
+            if let Some(g) = self.hunter_group(self.animals.items[j].id) {
+                self.unified.debug.hg_deaths[g][usize::from(value >= 0.5)] += 1;
+            }
+            if let Some(g) = hunter_group {
+                self.unified.debug.hg_kills[g] += 1;
+            }
             self.unified.chasing.remove(&hunter_id);
             if bonus_n > 0. || bonus_e > 0. {
                 let body_before = self.resources.nutrient_balance(source).unwrap_or(0.);

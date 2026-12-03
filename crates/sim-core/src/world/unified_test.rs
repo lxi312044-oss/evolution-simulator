@@ -789,6 +789,34 @@ fn carnivore_counters_agree_with_the_totals() {
     assert!(ticks > 0 && (20. ..=200.).contains(&(hp / ticks as f64)));
 }
 
+/// Issue #93 stage 0b (observation): zero-HP deaths split by what took the last HP add up to the
+/// other HP deaths, and the hunter generation groups add up to the hunter classes.
+#[test]
+fn hunter_generation_counts_add_up() {
+    use super::unified::{HG_MID, HG_OLD};
+    let mut w = fixture(0.3);
+    w.step(200).unwrap();
+    let d = &w.unified.debug;
+    for c in 0..4 {
+        assert_eq!(
+            d.zero_hp_deaths[c].iter().sum::<u64>(),
+            d.deaths_by_class[c][2]
+        );
+    }
+    let hunter_ticks: u64 = d.why[2..].iter().flatten().sum();
+    assert!(hunter_ticks > 0, "no hunter tick was counted");
+    assert_eq!(d.hg_ticks.iter().sum::<u64>(), hunter_ticks);
+    let hunter_kills = d.kills_by_class[2] + d.kills_by_class[3];
+    assert!(hunter_kills > 0, "the 0.95 hunter never killed");
+    assert_eq!(d.hg_kills.iter().sum::<u64>(), hunter_kills);
+    let hunter_deaths: u64 = d.deaths_by_class[2..].iter().flatten().sum();
+    assert_eq!(d.hg_deaths.iter().flatten().sum::<u64>(), hunter_deaths);
+    let hunter_births: u64 = d.births_by_class[2..].iter().flatten().sum();
+    assert_eq!(d.hg_births.iter().sum::<u64>(), hunter_births);
+    // An animal of the start counts as the first generation.
+    assert_eq!(d.hg_ticks[HG_MID] + d.hg_ticks[HG_OLD], 0);
+}
+
 /// Issue #91 (opt-in): with `fear_only_stronger`, a hunting stranger with a lower diet value is
 /// no threat; one with a higher value still is. Off by default and not written into the config.
 #[test]

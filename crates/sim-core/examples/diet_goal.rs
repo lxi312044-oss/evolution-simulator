@@ -525,8 +525,40 @@ fn header() -> String {
     for c in 0..4 {
         h.extend(STATE_NAMES.map(|k| format!("state_d{c}_{k}")));
     }
+    // Issue #93 stage 0b (observation): zero-HP deaths by what took the last HP, by diet
+    // class; hunters (diet value 0.5 and above) by generation group.
+    for c in 0..4 {
+        h.extend(["hunger", "toxin", "unknown"].map(|k| format!("zero_d{c}_{k}")));
+    }
+    for g in HG_NAMES {
+        h.push(format!("hg_{g}_ticks"));
+        h.extend(WHY_NAMES.map(|w| format!("hg_{g}_why_{w}")));
+        h.extend(HG_STATE_NAMES.map(|k| format!("hg_{g}_{k}")));
+        h.extend(["gain", "chases", "kills", "births"].map(|k| format!("hg_{g}_{k}")));
+        h.extend(HG_DEATH_NAMES.map(|k| format!("hg_{g}_death_{k}")));
+        h.extend(["death_age", "death_toxin_damage"].map(|k| format!("hg_{g}_{k}")));
+    }
     h.join(",")
 }
+
+/// Issue #93 stage 0b: generation groups of hunters (`HG_*`), in their order.
+const HG_NAMES: [&str; 3] = ["new", "mid", "old"];
+
+/// Issue #93 stage 0b: column names of the hunter body and state sums, in their order.
+const HG_STATE_NAMES: [&str; 9] = [
+    "value",
+    "speed",
+    "vision",
+    "hp_max",
+    "aggression",
+    "fear",
+    "resistance",
+    "reserve",
+    "age",
+];
+
+/// Issue #93 stage 0b: column names of the hunter death causes, in their order.
+const HG_DEATH_NAMES: [&str; 6] = ["by_low", "by_hunter", "age", "hunger", "toxin", "unknown"];
 
 /// Issue #93 stage 0: column names of the `COST_*` kinds, in their order.
 const COST_NAMES: [&str; 8] = [
@@ -777,6 +809,19 @@ fn main() {
             row.extend(u.repro_food_draws.iter().map(|n| n.to_string()));
             row.extend(u.death_age_sum.iter().map(|n| n.to_string()));
             row.extend(u.state_sum.iter().flatten().map(|x| format!("{x:.4}")));
+            // Issue #93 stage 0b (observation).
+            row.extend(u.zero_hp_deaths.iter().flatten().map(|n| n.to_string()));
+            (0..3).for_each(|g| {
+                row.push(u.hg_ticks[g].to_string());
+                row.extend(u.hg_why[g].iter().map(|n| n.to_string()));
+                row.extend(u.hg_state[g].iter().map(|x| format!("{x:.4}")));
+                row.push(format!("{:.4}", u.hg_gain[g]));
+                let counts = [u.hg_chases[g], u.hg_kills[g], u.hg_births[g]];
+                row.extend(counts.iter().map(|n| n.to_string()));
+                row.extend(u.hg_deaths[g].iter().map(|n| n.to_string()));
+                row.push(u.hg_death_age[g].to_string());
+                row.push(format!("{:.4}", u.hg_death_toxin_damage[g]));
+            });
             println!("{}", row.join(","));
         }
         if w.tick >= ticks {

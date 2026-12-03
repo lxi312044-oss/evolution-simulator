@@ -1,7 +1,7 @@
 //! Issue #89: deaths by cause (stage 0, observation only) and carcasses (stage 1, opt-in).
 use super::World;
 use crate::entity::EntityId;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Deaths of herbivore-body animals by cause (observation; never changes the simulation).
 #[derive(Debug, Default, Clone)]
@@ -11,6 +11,9 @@ pub struct DeathBook {
     /// Cumulative deaths [predation, age, other HP death (hunger or toxin)] x
     /// [toxic trait, non-toxic].
     pub by_cause: [[u64; 2]; 3],
+    /// Issue #93 stage 0b: what took the last HP (`ZERO_*`) of animals at zero HP, until they
+    /// are removed.
+    pub(super) zeroed_by: BTreeMap<EntityId, usize>,
 }
 
 impl World {
@@ -37,6 +40,24 @@ impl World {
         self.unified.debug.deaths_by_class[class][cause] += 1;
         // Issue #93 stage 0 (observation): age at death by diet class.
         self.unified.debug.death_age_sum[class] += u64::from(self.animals.items[i].age);
+        // Issue #93 stage 0b (observation): zero-HP deaths by what took the last HP, and hunter
+        // deaths by generation group (kills are counted where they happen).
+        let zero = self.death_causes.zeroed_by.remove(&id);
+        let zero = zero.unwrap_or(super::unified::ZERO_UNKNOWN);
+        if cause == 2 {
+            self.unified.debug.zero_hp_deaths[class][zero] += 1;
+        }
+        if let Some(g) = self.hunter_group(id) {
+            let d = &mut self.unified.debug;
+            if cause == 1 {
+                d.hg_deaths[g][2] += 1;
+            } else if cause == 2 {
+                d.hg_deaths[g][3 + zero] += 1;
+            }
+            d.hg_death_age[g] += u64::from(self.animals.items[i].age);
+            d.hg_death_toxin_damage[g] += self.animals.items[i].lifetime_toxin_damage;
+        }
+        self.unified.hunter_gen.remove(&id);
         toxic
     }
 }
@@ -362,6 +383,10 @@ impl World {
         // Issue #90 stage 3 (observation): carcass energy by the eater's diet class.
         let class = super::unified::why_class(self.diet_value(hunter_id, false).unwrap_or(0.));
         self.unified.debug.carcass_energy_by_class[class] += kept_e;
+        // Issue #93 stage 0b (observation).
+        if let Some(g) = self.hunter_group(hunter_id) {
+            self.unified.debug.hg_gain[g] += kept_e;
+        }
         if !u.prey_toxins || n <= 0. || n_before <= 0. {
             return Ok(());
         }
