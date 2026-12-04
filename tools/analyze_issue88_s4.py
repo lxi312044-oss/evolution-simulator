@@ -3,7 +3,9 @@
 0.3) not hunting (`NH30`): BN against BN0 (no prey color learning), with stage 1's B and B0 as
 the reference without NH30. Readings F1, F2 and E1-E3 were fixed in Issue #88 before the runs.
 
-Usage: python tools/analyze_issue88_s4.py RUN_ROOT STAGE1_ROOT   (each with a/ and b/)
+Usage: python tools/analyze_issue88_s4.py RUN_ROOT STAGE1_ROOT [ARM ARM0 LABEL]
+(each root with a/ and b/). Issue #88 stage 5 passes its own world (ARM, with learning) and
+control (ARM0, without) in place of BN and BN0, with a short LABEL for them.
 RUN_ROOT a/ also holds a 30000-Tick reproduction of B (STD1203_IC_TF0) that must equal the
 first rows of stage 1's B.
 """
@@ -34,7 +36,11 @@ def first_trough(rows):
 
 
 def main():
+    global BN, BN0, ARMS
     root, stage1 = sys.argv[1:3]
+    if len(sys.argv) > 5:
+        BN, BN0, label = sys.argv[3:6]
+        ARMS = ARMS[:2] + [(f"{label}（学習あり）", BN, 0), (f"{label}0（学習なし）", BN0, 0)]
     roots = [root, stage1]
     data = {}
     for _, arm, k in ARMS:
