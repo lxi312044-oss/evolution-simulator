@@ -37,6 +37,8 @@
 //! plant bonus 0.5 from resistance 0.5, the same as config/standard-20261203.json.
 //! Issue #88 stage 1: IC the animals present at the start take a red color with the toxic trait
 //! and a blue-green one without it; TF<n> offspring flip the toxic trait with probability n/1000.
+//! Issue #88 stage 5: IA<n> / IP<n> start with n animals / n plants; IS<n> n soil nutrients per
+//! land cell at the start.
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, TraitFounderColors, UnifiedBodySettings},
@@ -140,6 +142,19 @@ fn config_for(arm: &str) -> SimulationConfig {
             t if t.len() > 2 && &t[..2] == "TF" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 c.animal_toxin.herbivore_toxic_mutation_probability =
                     f64::from(t[2..].parse::<u32>().unwrap()) / 1000.;
+            }
+            // Issue #88 stage 5: IA<n> n animals at the start, IP<n> n plants at the start, IS<n>
+            // n soil nutrients per land cell at the start (initial conditions only).
+            t if t.len() > 2
+                && matches!(&t[..2], "IA" | "IP" | "IS")
+                && t[2..].bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                let n: u32 = t[2..].parse().unwrap();
+                match &t[..2] {
+                    "IA" => c.initial_population.herbivores = n,
+                    "IP" => c.initial_population.plants = n,
+                    _ => c.plants.initial_soil_nutrients_per_cell = f64::from(n),
+                }
             }
             // Issue #93: NH<n> animals below diet value n/100 never start a chase (needs UN<n>).
             t if t.len() > 2 && &t[..2] == "NH" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
