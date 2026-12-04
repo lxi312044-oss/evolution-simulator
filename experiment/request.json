@@ -1,15 +1,15 @@
 {
- "name": "mimic-sep-s4",
+ "name": "mimic-sep-s5",
  "check": true,
  "builds": [
   {
    "id": "a",
-   "sha": "98837b85964990e0a7d5099e953b29f74e8048cf",
+   "sha": "3726b267eb6580c570a7791f16f1dd9d95ffb11a",
    "example": "diet_goal"
   },
   {
    "id": "b",
-   "sha": "98837b85964990e0a7d5099e953b29f74e8048cf",
+   "sha": "3726b267eb6580c570a7791f16f1dd9d95ffb11a",
    "example": "diet_goal"
   }
  ],
@@ -17,8 +17,8 @@
   {
    "build": "a",
    "arms": [
-    "STD1203_IC_TF0_NH30",
-    "STD1203_IC_TF0_NH30_LX"
+    "STD1203_IC_TF0_IA1000_IS100",
+    "STD1203_IC_TF0_IA1000_IS100_LX"
    ],
    "seeds": [
     90001,
@@ -38,8 +38,8 @@
   {
    "build": "b",
    "arms": [
-    "STD1203_IC_TF0_NH30",
-    "STD1203_IC_TF0_NH30_LX"
+    "STD1203_IC_TF0_IA1000_IS100",
+    "STD1203_IC_TF0_IA1000_IS100_LX"
    ],
    "seeds": [
     90009,
