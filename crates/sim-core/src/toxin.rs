@@ -40,6 +40,12 @@ pub fn advance_burden(load: f64, resistance: f32, settings: &ToxinSettings) -> T
     }
 }
 
+/// Issue #92 (opt-in): how strongly an eater with `resistance` to a food's toxin exploits that
+/// food, 0..1: (resistance - from) / (1 - from), clamped.
+pub fn toxic_food_strength(resistance: f64, from: f64) -> f64 {
+    ((resistance - from) / (1. - from)).clamp(0., 1.)
+}
+
 /// Upkeep applies whenever resistance_enabled, even if toxin.enabled is false.
 /// Caller retains the original resource-ledger heat dissipation.
 pub fn resistance_upkeep(resistance: f64, available_energy: f64, settings: &ToxinSettings) -> f64 {
@@ -157,6 +163,15 @@ mod tests {
         assert_ne!(ToxinTypeId::LEGACY, ToxinTypeId(1));
         assert!(!ToxinProduction::default().enabled);
     }
+    #[test]
+    fn toxic_food_strength_starts_at_from() {
+        assert_eq!(toxic_food_strength(0.5, 0.5), 0.);
+        assert_eq!(toxic_food_strength(0.3, 0.5), 0.);
+        assert!((toxic_food_strength(0.75, 0.5) - 0.5).abs() < 1e-12);
+        assert_eq!(toxic_food_strength(1., 0.5), 1.);
+        assert!((toxic_food_strength(0.4, 0.) - 0.4).abs() < 1e-12);
+    }
+
     #[test]
     fn legacy_order_and_rounding() {
         let t = ToxinSettings {

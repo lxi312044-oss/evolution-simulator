@@ -46,6 +46,14 @@ pub struct World {
     pub diet: super::DietBook,
     /// Issue #80: flee/pursue observation (observation only, not audited).
     pub risk: super::RiskBook,
+    /// Issue #85 (opt-in): one body; hunting state and counters (not audited in stage 1).
+    pub unified: super::UnifiedBook,
+    /// Issue #87 stage 0: what happens near the walls (observation only, not audited).
+    pub edge: super::EdgeBook,
+    /// Issue #89 stage 0: deaths by cause (observation only, not audited).
+    pub death_causes: super::DeathBook,
+    /// Issue #89 stage 1 (opt-in): carcasses; empty unless `carcass_ticks` is set.
+    pub carcasses: super::CarcassBook,
     /// Issue #80 (opt-in): where each herbivore last saw a carnivore; empty unless
     /// `herbivore_risk` is set.
     pub(super) herbivore_danger:
@@ -98,6 +106,15 @@ impl SpontaneousGermination {
     }
 }
 impl World {
+    /// Issue #87 stage 1: the shape of the world (walls, or edges that meet with `wrap`).
+    pub fn geometry(&self) -> crate::spatial::Geometry {
+        crate::spatial::Geometry {
+            width: self.config.world.width,
+            height: self.config.world.height,
+            wrap: self.config.world.wrap,
+        }
+    }
+
     pub fn new(config: SimulationConfig) -> Result<Self, String> {
         config.validate()?;
         let mut resources = ResourceBank::new();
@@ -148,6 +165,10 @@ impl World {
             mimicry: super::MimicryBook::default(),
             diet: super::DietBook::default(),
             risk: super::RiskBook::default(),
+            unified: super::UnifiedBook::default(),
+            edge: super::EdgeBook::default(),
+            death_causes: super::DeathBook::default(),
+            carcasses: super::CarcassBook::default(),
             herbivore_danger: Default::default(),
             carnivore_retreats: std::collections::BTreeMap::new(),
             carnivore_hunt_bouts: std::collections::BTreeMap::new(),
@@ -228,6 +249,7 @@ impl World {
             }
         }
         world.plant_grid = PlantGrid::new(world.config.world.width, world.config.world.height, 50.);
+        world.plant_grid.wrap = world.config.world.wrap;
         world.plant_grid.rebuild(&world.plants);
         for _ in 0..world.config.initial_population.herbivores {
             let x = world.rng.unit() * world.config.world.width;
@@ -320,7 +342,7 @@ impl World {
                 speed,
                 vision,
                 feeding_range: h.feeding_range,
-                body_color: crate::animals::color::initial(self.config.seed, id.index as u64),
+                body_color: self.founder_body_color(id),
                 fear: 0.45 + 0.4 * self.rng.unit(),
                 aggression: 0.15 + 0.6 * self.rng.unit(),
                 toxin_resistance: self.config.toxin.initial_resistance as f32,
@@ -640,7 +662,7 @@ impl World {
             .animals
             .items
             .iter()
-            .map(|h| ((h.x - a.x).powi(2) + (h.y - a.y).powi(2)).sqrt())
+            .map(|h| self.geometry().dist2(a.x, a.y, h.x, h.y).sqrt())
             .collect();
         let p = &a.p42;
         super::CarnivoreLifeEvent {

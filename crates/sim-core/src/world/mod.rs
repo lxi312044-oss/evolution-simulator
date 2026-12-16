@@ -6,8 +6,10 @@ pub use state::{SpontaneousGermination, World};
 
 mod animal_toxin;
 mod behavior;
+mod carcass;
 mod carnivore_tick;
 mod diet;
+mod edge;
 mod energy;
 mod foraging;
 mod health;
@@ -15,12 +17,20 @@ mod herbivore_risk;
 mod mimicry;
 mod plant_color_learning;
 mod species;
+mod unified;
+#[cfg(test)]
+mod unified_test;
+#[cfg(test)]
+mod wrap_test;
+pub use carcass::{Carcass, CarcassBook, DeathBook};
 pub use diet::DietBook;
+pub use edge::{EdgeBook, EdgeCensus, EdgeSoil, EDGE_BAND};
 pub use energy::EnergyTrace;
 pub use foraging::{ForagingTrace, ForagingWindow};
 pub use herbivore_risk::RiskBook;
 pub use mimicry::MimicryBook;
 pub use species::{SpeciesBook, SpeciesKind};
+pub use unified::{PredatorMimicry, UnifiedBook, UnifiedDebug};
 mod herbivore_tick;
 pub use health::HealthTrace;
 

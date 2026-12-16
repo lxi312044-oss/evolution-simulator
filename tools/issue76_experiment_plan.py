@@ -41,7 +41,8 @@ def plan(request):
         example = next(b["example"] for b in builds if b["id"] == r["build"])
         seeds = [int(s) for s in r["seeds"]]
         ticks = int(r["ticks"])
-        if not 100 <= ticks <= 100000:
+        # Issue #92 stage 3: up to 200000 Ticks (8 seeds of that length fit the 180-minute job).
+        if not 100 <= ticks <= 200000:
             raise ValueError("ticks out of range")
         extra = [str(int(x)) for x in r.get("extra", [])]
         for arm in r["arms"]:

@@ -6,6 +6,17 @@ use crate::animals::{Herbivore, HerbivoreGenes};
 impl World {
     pub(super) fn update_herbivores(&mut self) -> Result<(), String> {
         let h = self.config.herbivores.clone();
+        // Issue #87 stage 1: walls, or edges that meet (`world.wrap`).
+        let g = self.geometry();
+        // Issue #85 (opt-in): one body for all animals; snapshot values and positions.
+        let unified = self.unified_settings();
+        // Issue #89 (opt-in): carcasses return a share to the soil and heat first.
+        if self.carcass_ticks() > 0 {
+            self.carcass_decay()?;
+        }
+        if unified.is_some() {
+            self.unified_begin_tick();
+        }
         self.plant_grid.rebuild(&self.plants);
         let plants_protected = h.plant_protection_enabled
             && self.plants.len() <= h.plant_protection_threshold as usize;
@@ -161,6 +172,12 @@ impl World {
             self.ledger
                 .dissipate_heat(&mut self.resources, reserve, basal.min(current))
                 .map_err(|e| format!("herbivore metabolism: {e:?}"))?;
+            // Issue #93 stage 0 (observation): energy spent by diet class.
+            self.unified_note_cost(
+                self.animals.items[i].id,
+                super::unified::COST_BASAL,
+                basal.min(current),
+            );
             self.record_energy(
                 self.animals.items[i].id,
                 "basal",
@@ -173,6 +190,10 @@ impl World {
                     "basal",None,serde_json::json!({"requested_e":basal,"paid_e":basal.min(current),"reserve_before":current}));
             }
             self.diagnostics.herbivore_basal_e += basal.min(current);
+            // Issue #85 (opt-in, stage 1b): upkeep of fangs and muscles.
+            if let Some(u) = &unified {
+                self.unified_upkeep(i, u)?;
+            }
             self.diagnostics.phase21_basal_e_requested += basal;
             self.diagnostics.phase21_basal_e_unpaid += (basal - current).max(0.);
             // Vision is strictly local: the grid only returns plants inside the gene-defined radius.
@@ -193,7 +214,18 @@ impl World {
                 self.resources.energy_balance(reserve).unwrap_or(0.)
                     / (f64::from(hp_max) * h.max_energy_per_hp)
             });
-            let mut target = if !may_feed {
+            // Issue #90 (opt-in): a hunter at or above the diet value sets plants aside until its
+            // reserve runs low, and looks for prey and carcasses instead.
+            let plants_set_aside = match &unified {
+                Some(u) if u.hunt_first_diet > 0. => {
+                    self.unified_value(i) >= u.hunt_first_diet
+                        && self.resources.energy_balance(reserve).unwrap_or(0.)
+                            / (f64::from(hp_max) * h.max_energy_per_hp)
+                            >= u.hunt_first_reserve
+                }
+                _ => false,
+            };
+            let mut target = if !may_feed || plants_set_aside {
                 None
             } else if let Some(memory) = color_memory {
                 let reserve_fraction = self.resources.energy_balance(reserve).unwrap_or(0.)
@@ -221,7 +253,7 @@ impl World {
                     recovery_released = true;
                 }
             }
-            if h.hungry_color_recheck_enabled && may_feed {
+            if h.hungry_color_recheck_enabled && may_feed && !plants_set_aside {
                 if let Some(memory) = color_memory {
                     let fraction = self.resources.energy_balance(reserve).unwrap_or(0.)
                         / (f64::from(hp_max) * h.max_energy_per_hp);
@@ -271,8 +303,7 @@ impl World {
                 self.carnivores
                     .iter()
                     .filter_map(|p| {
-                        let dx = x - p.x;
-                        let dy = y - p.y;
+                        let (dx, dy) = g.delta(p.x, p.y, x, y);
                         let d2 = dx * dx + dy * dy;
                         if d2 < h.predator_detection_radius * h.predator_detection_radius {
                             Some((d2, dx, dy))
@@ -283,6 +314,24 @@ impl World {
                     .min_by(|a, b| a.0.total_cmp(&b.0))
             } else {
                 None
+            };
+            // Issue #85 (opt-in): animals at least `prey_margin` higher in diet value are
+            // predators too; the nearest predator of either kind is the threat.
+            let mut unified_threatened = false;
+            // Issue #91 stage 0 (observation): the one-body animal that threatens this one.
+            let mut threat_j = None;
+            let threat = match &unified {
+                Some(u) if h.predator_evasion_enabled => {
+                    let own = self.unified_threat(i, x, y, h.predator_detection_radius, u);
+                    unified_threatened = own.is_some();
+                    threat_j = own.map(|t| t.3);
+                    let own = own.map(|(d2, dx, dy, _)| (d2, dx, dy));
+                    match (threat, own) {
+                        (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
+                        (a, b) => a.or(b),
+                    }
+                }
+                _ => threat,
             };
             // Issue #80 (opt-in): weigh the danger of carnivores against hunger. The danger is
             // where the herbivore last saw a carnivore (now, or remembered); it stays a danger
@@ -324,14 +373,19 @@ impl World {
                         - self.resources.energy_balance(reserve).unwrap_or(0.) / capacity)
                         .clamp(0., 1.);
                     let flee_radius = h.predator_detection_radius * r.flee_until_factor as f32;
-                    let distance = ((x - point.0).powi(2) + (y - point.1).powi(2)).sqrt();
+                    let distance = g.dist2(point.0, point.1, x, y).sqrt();
                     if distance < flee_radius {
                         risk_threat = Some((distance, flee_radius));
                         accepts_here = super::herbivore_risk::accepts(
                             r,
                             hunger,
                             fear,
-                            super::herbivore_risk::danger_at(x, y, point, flee_radius),
+                            super::herbivore_risk::danger_at(
+                                x,
+                                y,
+                                g.image_near(x, y, point.0, point.1),
+                                flee_radius,
+                            ),
                         );
                     }
                     // A plant near the danger is a target only when its danger is accepted;
@@ -343,7 +397,12 @@ impl World {
                             r,
                             hunger,
                             fear,
-                            super::herbivore_risk::danger_at(p.x, p.y, point, plant_radius),
+                            super::herbivore_risk::danger_at(
+                                p.x,
+                                p.y,
+                                g.image_near(p.x, p.y, point.0, point.1),
+                                plant_radius,
+                            ),
                         )
                     };
                     if target.is_some_and(|t| !accepted(t)) {
@@ -427,12 +486,43 @@ impl World {
                 },
                 risk_reserve_fraction,
             );
+            // Issue #85 (opt-in): one body; an animal may hunt an eligible animal instead of
+            // looking for plants, with probability equal to its diet value. Plant protection
+            // does not stop hunting; a full stomach does.
+            if unified_threatened {
+                self.unified.debug.threat_ticks += 1;
+            }
+            let may_hunt = !h.satiety_enabled || self.animals.items[i].feeding_active;
+            // Issue #89 (opt-in): a hunter may go for a carcass instead of live prey.
+            let scavenge = match &unified {
+                Some(u)
+                    if u.carcass_ticks > 0
+                        && may_hunt
+                        && !matches!(action, Action::Flee | Action::StandGround) =>
+                {
+                    self.unified_choose_carcass(i, x, y, vision, speed, target.is_some(), u)
+                }
+                _ => None,
+            };
+            let hunt = match &unified {
+                Some(u)
+                    if scavenge.is_none()
+                        && may_hunt
+                        && !matches!(action, Action::Flee | Action::StandGround) =>
+                {
+                    self.unified_choose_prey(i, x, y, vision, speed, target.is_some(), u)
+                }
+                _ => None,
+            };
+            if hunt.is_some() || scavenge.is_some() {
+                target = None;
+            }
             let (tx, ty, plant_id) = if action == Action::Flee {
                 // Issue #80: with `herbivore_risk`, flee from the danger point (the carnivore
                 // seen now, or the remembered place).
                 let (d2, dx, dy) = match (risk.is_some(), danger_point) {
                     (true, Some((px, py))) => {
-                        let (dx, dy) = (x - px, y - py);
+                        let (dx, dy) = g.delta(px, py, x, y);
                         (dx * dx + dy * dy, dx, dy)
                     }
                     _ => threat.unwrap(),
@@ -443,6 +533,12 @@ impl World {
                 (x + dx / norm * flee_speed, y + dy / norm * flee_speed, None)
             } else if action == Action::StandGround {
                 (x, y, None)
+            } else if let Some(k) = scavenge {
+                let c = &self.carcasses.items[k];
+                (c.x, c.y, None)
+            } else if let Some(j) = hunt {
+                let p = &self.animals.items[j];
+                (p.x, p.y, None)
             } else if let Some(pi) = target {
                 let p = &self.plants.items[pi];
                 (p.x, p.y, Some(p.id))
@@ -458,22 +554,124 @@ impl World {
                 // Reflect from world edges, without getting stuck against a wall.
                 let mut vx = a.exploration_heading.cos();
                 let mut vy = a.exploration_heading.sin();
-                if (x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.) {
-                    vx = -vx;
-                }
-                if (y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.) {
-                    vy = -vy;
+                // Issue #87 stage 1: no walls to turn at when the edges meet.
+                if !g.wrap {
+                    let turned = ((x <= 0. && vx < 0.)
+                        || (x >= self.config.world.width && vx > 0.))
+                        || ((y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.));
+                    if (x <= 0. && vx < 0.) || (x >= self.config.world.width && vx > 0.) {
+                        vx = -vx;
+                    }
+                    if (y <= 0. && vy < 0.) || (y >= self.config.world.height && vy > 0.) {
+                        vy = -vy;
+                    }
+                    // Issue #87 stage 0 (observation): headings turned back at a wall.
+                    if turned {
+                        self.edge.animal_wall_turns += 1;
+                    }
                 }
                 a.exploration_heading = vy.atan2(vx);
                 (x + vx * speed, y + vy * speed, None)
             };
-            let dx = tx - x;
-            let dy = ty - y;
+            // Issue #90 stage 0 (observation): why the animal hunted or did not, and whether
+            // it went to a plant instead (reads only).
+            if unified.is_some() {
+                use super::unified::{why_class, WHY_CARCASS, WHY_FLEE, WHY_FULL};
+                let why = if !may_hunt {
+                    WHY_FULL
+                } else if matches!(action, Action::Flee | Action::StandGround) {
+                    WHY_FLEE
+                } else if scavenge.is_some() {
+                    WHY_CARCASS
+                } else {
+                    self.unified.why
+                };
+                let class = why_class(self.unified_value(i));
+                // Issue #91 stage 0 (observation): what the animal fled from.
+                let flee = (why == WHY_FLEE).then(|| match threat_j {
+                    Some(j) => self.unified_flee_from(i, j),
+                    None => (2, false),
+                });
+                let fled_chase = why == WHY_FLEE && self.unified_has_chase(i);
+                // Issue #92 stage 0 (observation): resistance of the animal.
+                let genes = &self.animals.items[i].genes;
+                let resistance = [genes.toxin_resistance, genes.typed_resistance[1]];
+                // Issue #93 stage 0b (observation): the hunter's generation group.
+                let group = self.hunter_group(self.animals.items[i].id);
+                let value = self.unified_value(i);
+                // Issue #93 stage 0 (observation): body and state of the animal.
+                let a = &self.animals.items[i];
+                let stomach_n = self.resources.nutrient_balance(a.stomach).unwrap_or(0.);
+                let state = [
+                    f64::from(a.genes.adult_max_hp),
+                    f64::from(a.genes.speed),
+                    f64::from(a.genes.vision),
+                    f64::from(a.genes.aggression),
+                    f64::from(a.genes.fear),
+                    f64::from(a.age),
+                    risk_reserve_fraction,
+                    stomach_n / h.stomach_capacity_n,
+                    f64::from(a.hp / a.genes.adult_max_hp),
+                ];
+                let hunter_state = [
+                    value,
+                    f64::from(a.genes.speed),
+                    f64::from(a.genes.vision),
+                    f64::from(a.genes.adult_max_hp),
+                    f64::from(a.genes.aggression),
+                    f64::from(a.genes.fear),
+                    f64::from(a.genes.toxin_resistance),
+                    risk_reserve_fraction,
+                    f64::from(a.age),
+                ];
+                let d = &mut self.unified.debug;
+                for (sum, x) in d.state_sum[class].iter_mut().zip(state) {
+                    *sum += x;
+                }
+                if let Some(g) = group {
+                    d.hg_ticks[g] += 1;
+                    d.hg_why[g][why] += 1;
+                    for (sum, x) in d.hg_state[g].iter_mut().zip(hunter_state) {
+                        *sum += x;
+                    }
+                }
+                d.chase_fled[class] += u64::from(fled_chase);
+                for (sum, r) in d.resistance_sum[class].iter_mut().zip(resistance) {
+                    *sum += f64::from(r);
+                }
+                if let Some((from, targeted)) = flee {
+                    d.flee_from[class][from] += 1;
+                    d.flee_targeted[class] += u64::from(targeted);
+                }
+                d.why[class][why] += 1;
+                if plant_id.is_some() {
+                    d.why_plant[class][why] += 1;
+                    let bin = if risk_reserve_fraction < 0.3 {
+                        0
+                    } else if risk_reserve_fraction < 0.6 {
+                        1
+                    } else {
+                        2
+                    };
+                    d.plant_reserve[class][bin] += 1;
+                }
+            }
+            let (dx, dy) = g.delta(x, y, tx, ty);
             let dist = (dx * dx + dy * dy).sqrt();
             let energy = self.resources.energy_balance(reserve).unwrap_or(0.).max(0.);
             let movement_cost = h.movement_energy_per_unit * (hp_max as f64 / 60.).powf(0.75);
+            // Issue #91 (opt-in): a hunter chasing prey moves `chase_speed_multiplier` times its
+            // speed.
+            let chase = match &unified {
+                Some(u) if hunt.is_some() && u.chase_speed_multiplier > 0. => {
+                    Some(u.chase_speed_multiplier as f32)
+                }
+                _ => None,
+            };
             let desired_distance = dist.min(if action == Action::Flee {
                 speed * h.predator_flee_speed_multiplier
+            } else if let Some(m) = chase {
+                speed * m
             } else {
                 speed
             });
@@ -490,15 +688,29 @@ impl World {
             self.diagnostics.phase21_movement_e_unpaid +=
                 (desired_distance - step) as f64 * movement_cost;
             if step > 0. && dist > 0. {
-                let nx = (x + dx / dist * step).clamp(0., self.config.world.width);
-                let ny = (y + dy / dist * step).clamp(0., self.config.world.height);
-                let traveled = (((nx - x) as f64).powi(2) + ((ny - y) as f64).powi(2)).sqrt();
+                let (ux, uy) = (x + dx / dist * step, y + dy / dist * step);
+                let (nx, ny) = g.place(ux, uy);
+                // Issue #87 stage 0 (observation): moves shortened by a wall.
+                let pushed = !g.wrap && (nx != ux || ny != uy);
+                self.edge.animal_moves += 1;
+                self.edge.animal_wall_pushes += u64::from(pushed);
+                if action == Action::Flee {
+                    self.edge.flee_moves += 1;
+                    self.edge.flee_wall_pushes += u64::from(pushed);
+                }
+                let (mx, my) = g.delta(x, y, nx, ny);
+                let traveled = ((mx as f64).powi(2) + (my as f64).powi(2)).sqrt();
                 let charge = (traveled * movement_cost).min(energy);
                 if charge > 0. {
                     self.ledger.dissipate_heat(&mut self.resources,reserve,charge).map_err(|e|
       format!("movement tick={} animal={:?} reserve={:?} balance={:.17} charge={:.17} cost_per_unit={:.17} distance={:.9}: {e:?}",
        self.tick,self.animals.items[i].id,reserve,energy,charge,movement_cost,traveled)
      )?;
+                    self.unified_note_cost(
+                        self.animals.items[i].id,
+                        super::unified::COST_MOVE,
+                        charge,
+                    );
                 }
                 self.record_energy(
                     self.animals.items[i].id,
@@ -547,6 +759,12 @@ impl World {
                 }));
             }
             self.animals.items[i].target = plant_id;
+            if let (Some(j), Some(u)) = (hunt, &unified) {
+                self.unified_bite(i, j, u)?;
+            }
+            if let (Some(k), Some(u)) = (scavenge, &unified) {
+                self.unified_eat_carcass(i, k, u)?;
+            }
             self.animals.items[i].age = self.animals.items[i].age.saturating_add(1);
             self.animals.items[i].reproduction_cooldown = self.animals.items[i]
                 .reproduction_cooldown
@@ -581,9 +799,9 @@ impl World {
                     .then(|| self.plant_color_learning.get(&self.animals.items[i].id))
                     .flatten();
                 for p in &self.plants.items {
-                    let in_vision = (p.x - x).powi(2) + (p.y - y).powi(2) <= vision * vision;
+                    let in_vision = g.dist2(x, y, p.x, p.y) <= vision * vision;
                     if mixed_observation
-                        && (p.x - ax).powi(2) + (p.y - ay).powi(2) <= range * range
+                        && g.dist2(ax, ay, p.x, p.y) <= range * range
                         && self.resources.nutrient_balance(p.body).unwrap_or(0.) > 0.
                     {
                         in_range_by_toxicity[usize::from(p.produces_toxin)] += 1;
@@ -599,7 +817,7 @@ impl World {
                                 color_visible[color] += 1;
                                 if can_ingest
                                     && may_feed
-                                    && (p.x - x).powi(2) + (p.y - y).powi(2) <= range * range
+                                    && g.dist2(x, y, p.x, p.y) <= range * range
                                 {
                                     color_in_range[color] += 1;
                                 }
@@ -672,7 +890,7 @@ impl World {
             };
             if let Some(pi) = target {
                 let (px, py) = (self.plants.items[pi].x, self.plants.items[pi].y);
-                let d2 = (ax - px).powi(2) + (ay - py).powi(2);
+                let d2 = g.dist2(px, py, ax, ay);
                 if d2 > range * range && may_feed {
                     self.diagnostics.phase20_feeding_target_out_of_range_ticks += 1;
                 }
@@ -686,8 +904,31 @@ impl World {
                     let stomach = self.animals.items[i].stomach;
                     // Issue #78 (opt-in): the diet value scales plant gains; exactly 1 otherwise.
                     let diet = self.diet_factor(self.animals.items[i].id, false);
-                    let absorption = h.feeding_nutrient_absorption * diet;
-                    let gain_fraction = h.feeding_energy_gain_fraction * diet;
+                    let base_absorption = h.feeding_nutrient_absorption * diet;
+                    let base_gain_fraction = h.feeding_energy_gain_fraction * diet;
+                    // Issue #92 (opt-in): a resistant eater keeps more of a toxic plant, out of
+                    // what would have gone to detritus or heat.
+                    let tox = &self.config.toxin;
+                    let (absorption, gain_fraction) = if tox.enabled
+                        && tox.toxic_plant_bonus > 0.
+                        && self.plants.items[pi].produces_toxin
+                    {
+                        let kind = if tox.herbivore_multi_toxin_enabled {
+                            self.plants.items[pi].toxin_type.0 as usize
+                        } else {
+                            0
+                        };
+                        let mut loads = [0.; 16];
+                        loads[kind] = 1.;
+                        let boost =
+                            1. + tox.toxic_plant_bonus * self.toxic_food_strength_of(i, &loads);
+                        (
+                            (base_absorption * boost).min(1.),
+                            (base_gain_fraction * boost).min(1.),
+                        )
+                    } else {
+                        (base_absorption, base_gain_fraction)
+                    };
                     let free_space = if h.satiety_enabled {
                         (h.stomach_capacity_n
                             - self.resources.nutrient_balance(stomach).unwrap_or(0.))
@@ -752,6 +993,13 @@ impl World {
                             memory.relieve_safe_meal(color, h.color_memory_safe_meal_relief);
                         }
                     }
+                    // Issue #92 stage 0 (observation): plant N eaten, by the plant's toxin.
+                    if unified.is_some() {
+                        let class = super::unified::why_class(self.unified_value(i));
+                        let toxic =
+                            self.config.toxin.enabled && self.plants.items[pi].produces_toxin;
+                        self.unified.debug.plant_eaten_n[class][usize::from(!toxic)] += eaten;
+                    }
                     if eaten > 0. {
                         self.diagnostics.herbivore_feeding_events += 1;
                         self.diagnostics.plant_consumed_n += eaten;
@@ -784,6 +1032,14 @@ impl World {
                     let desired = eaten * 2.;
                     let available_e = plant_e.min(desired);
                     let gained = (available_e * gain_fraction).min(capacity);
+                    // Issue #92: what the toxic food bonus added (0 when it is off).
+                    if unified.is_some() {
+                        let class = super::unified::why_class(self.unified_value(i));
+                        let d = &mut self.unified.debug;
+                        d.toxic_bonus_n[class] += absorbed - eaten * base_absorption;
+                        d.toxic_bonus_e[class] +=
+                            gained - (available_e * base_gain_fraction).min(capacity);
+                    }
                     self.diagnostics.phase21_feeding_plant_energy_available += available_e;
                     self.diagnostics.phase21_feeding_energy_capacity_blocked +=
                         (available_e * gain_fraction - capacity).max(0.);
@@ -793,6 +1049,18 @@ impl World {
                         self.resources
                             .transfer_energy(pres, ares, gained)
                             .map_err(|e| format!("feeding energy: {e:?}"))?;
+                    }
+                    // Issue #85 (observation): plant energy by diet level.
+                    if unified.is_some() {
+                        let v = self.unified_value(i);
+                        self.unified.debug.plant_energy_by_level[super::unified::diet_level(v)] +=
+                            gained;
+                        self.unified.debug.plant_energy_by_class[super::unified::why_class(v)] +=
+                            gained;
+                        // Issue #93 stage 0b (observation).
+                        if let Some(g) = self.hunter_group(self.animals.items[i].id) {
+                            self.unified.debug.hg_gain[g] += gained;
+                        }
                     }
                     self.record_energy(
                         self.animals.items[i].id,
@@ -842,6 +1110,10 @@ impl World {
                 if let Some(memory) = self.plant_color_learning.get_mut(&self.animals.items[i].id) {
                     memory.decay(h.color_memory_decay_per_tick);
                 }
+                // Issue #85 stage 2 (B): a separate prey memory forgets at the same rate.
+                if let Some(memory) = self.unified.prey_memory.get_mut(&self.animals.items[i].id) {
+                    memory.decay(h.color_memory_decay_per_tick);
+                }
             }
             // Clearance and physiological damage; HP is a health state, not a resource balance.
             if self.config.toxin.enabled {
@@ -852,6 +1124,15 @@ impl World {
                 } else {
                     None
                 };
+                // Issue #85 stage 2 (B): toxin harm is shared with a separate prey memory in
+                // proportion to the load each memory tracks (empty unless prey_memory_separate).
+                let mut prey_memory = if h.color_learning_enabled {
+                    self.unified.prey_memory.get_mut(&animal.id)
+                } else {
+                    None
+                };
+                // Issue #85 stage 2 (F1): the prey memory may learn more strongly.
+                let prey_gain = unified.as_ref().map_or(0., |u| u.prey_learning_gain);
                 let load_zero = animal.toxin_load;
                 let result = crate::toxin::advance_burden(
                     animal.toxin_load,
@@ -879,6 +1160,24 @@ impl World {
                                 step.damage,
                             );
                         }
+                        if let Some(memory) = prey_memory.as_deref_mut() {
+                            if prey_gain > 0. {
+                                memory.observe_damage_with_gain(
+                                    toxin_type,
+                                    load,
+                                    step.remaining_load,
+                                    step.damage,
+                                    prey_gain,
+                                );
+                            } else {
+                                memory.observe_damage(
+                                    toxin_type,
+                                    load,
+                                    step.remaining_load,
+                                    step.damage,
+                                );
+                            }
+                        }
                         self.diagnostics.toxin_clearance_total += step.cleared;
                         self.diagnostics.resistance_prevented_damage_total += step.prevented_damage;
                         animal.lifetime_prevented_damage += step.prevented_damage;
@@ -889,6 +1188,11 @@ impl World {
                         }
                         let hp_before = animal.hp;
                         animal.hp -= step.damage;
+                        // Issue #93 stage 0b (observation): toxin took the last HP.
+                        if hp_before > 0. && animal.hp <= 0. {
+                            let zero = super::unified::ZERO_TOXIN;
+                            self.death_causes.zeroed_by.insert(animal.id, zero);
+                        }
                         if health_observed {
                             self.health_trace.as_mut().unwrap().record(self.tick,animal,&self.resources,
                                 "toxin",Some(hp_before),serde_json::json!({"type":toxin_type,"damage":step.damage,"load_before":load}));
@@ -897,6 +1201,19 @@ impl World {
                 }
                 if let Some(memory) = memory {
                     memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
+                }
+                if let Some(memory) = prey_memory {
+                    if prey_gain > 0. {
+                        memory.observe_damage_with_gain(
+                            0,
+                            load_zero,
+                            result.remaining_load,
+                            result.damage,
+                            prey_gain,
+                        );
+                    } else {
+                        memory.observe_damage(0, load_zero, result.remaining_load, result.damage);
+                    }
                 }
                 self.diagnostics.toxin_clearance_total += result.cleared;
                 self.diagnostics.resistance_prevented_damage_total += result.prevented_damage;
@@ -908,6 +1225,11 @@ impl World {
                 }
                 let hp_before = animal.hp;
                 animal.hp -= result.damage;
+                // Issue #93 stage 0b (observation): toxin took the last HP.
+                if hp_before > 0. && animal.hp <= 0. {
+                    let zero = super::unified::ZERO_TOXIN;
+                    self.death_causes.zeroed_by.insert(animal.id, zero);
+                }
                 if health_observed {
                     self.health_trace.as_mut().unwrap().record(
                         self.tick,
@@ -967,6 +1289,11 @@ impl World {
                     );
                     self.diagnostics.resistance_energy_cost_total += cost;
                     self.animals.items[i].lifetime_resistance_cost += cost;
+                    self.unified_note_cost(
+                        self.animals.items[i].id,
+                        super::unified::COST_RESIST,
+                        cost,
+                    );
                 }
             }
             if health_observed {
@@ -988,6 +1315,11 @@ impl World {
                     (hp_max * h.starvation_hp_fraction) as f64;
                 let hp_before = self.animals.items[i].hp;
                 self.animals.items[i].hp -= hp_max * h.starvation_hp_fraction;
+                // Issue #93 stage 0b (observation): hunger took the last HP.
+                if hp_before > 0. && self.animals.items[i].hp <= 0. {
+                    let (id, zero) = (self.animals.items[i].id, super::unified::ZERO_HUNGER);
+                    self.death_causes.zeroed_by.insert(id, zero);
+                }
                 if health_observed {
                     self.health_trace.as_mut().unwrap().record(self.tick,&self.animals.items[i],&self.resources,
                         "starvation",Some(hp_before),serde_json::json!({"damage":hp_max*h.starvation_hp_fraction,"reserve_e":energy}));
@@ -1070,6 +1402,8 @@ impl World {
                 trace.record(self.tick,&self.animals.items[i],&self.resources,
                     "pre_removal",None,serde_json::json!({"trigger":if self.animals.items[i].hp<=0. {"hp_nonpositive"} else {"age_limit"}}));
             }
+            // Issue #89 stage 0 (observation): the death's cause.
+            let toxic = self.death_record(i);
             let last_index = self.animals.items.len() - 1;
             if i != last_index {
                 let moved = self.animals.items[last_index].id;
@@ -1085,10 +1419,15 @@ impl World {
                 }
             }
             let a = self.animals.items.swap_remove(i);
+            // Issue #89 (opt-in): the toxin it made, kept in its carcass.
+            let produced = self.animal_toxins.herbivore_stock(a.id);
             if self.config.animal_toxin.enabled {
                 self.animal_toxins.remove_herbivore(&a);
             }
             self.plant_color_learning.remove(&a.id);
+            self.unified.prey_memory.remove(&a.id);
+            self.unified.founder.remove(&a.id);
+            self.unified.hunter_lineage.remove(&a.id);
             self.hungry_color_recovery.remove(&a.id);
             self.diet.remove(a.id);
             self.risk.remove(a.id);
@@ -1134,7 +1473,15 @@ impl World {
                 self.land
                     .cell_index(a.x, a.y, self.config.world.width, self.config.world.height);
             let detritus = self.land.cells[cell].detritus;
+            // Issue #89 (opt-in): the body stays as a carcass instead of returning at once.
+            let carcass = self.carcass_ticks() > 0;
+            if carcass {
+                self.carcass_from_death(&a, toxic, produced)?;
+            }
             for account in [a.body, a.reserve, a.stomach] {
+                if carcass {
+                    break;
+                }
                 let n = self.resources.nutrient_balance(account).unwrap_or(0.);
                 let e = self.resources.energy_balance(account).unwrap_or(0.);
                 if n > 0. {
@@ -1168,6 +1515,7 @@ impl World {
 
     fn reproduce_herbivores(&mut self) -> Result<(), String> {
         let h = self.config.herbivores.clone();
+        let g = self.geometry();
         if !h.reproduction_enabled {
             return Ok(());
         }
@@ -1183,7 +1531,17 @@ impl World {
         let capacity = self.config.world.max_living_entities as usize;
         let plants = self.plants.items.len();
         let mut cutoff = None;
+        // Issue #93 stage 0 (observation): reproduction gates by diet class.
+        use super::unified::{note_gate, GATE_CAPACITY};
+        let observe = super::unified::observing(&self.config);
+        let class_of = |w: &World, k: usize| {
+            observe.then(|| {
+                let id = w.animals.items[k].id;
+                super::unified::why_class(w.diet_value(id, false).unwrap_or(0.))
+            })
+        };
         for i in 0..parents {
+            let class = class_of(&*self, i);
             if cutoff.is_none()
                 && plants + self.animals.items.len() + self.carnivores.len() >= capacity
             {
@@ -1192,6 +1550,10 @@ impl World {
                     trace.observe_reproduction
                         && (trace.window.0..=trace.window.1).contains(&self.tick)
                 }) {
+                    for k in i..parents {
+                        let c = class_of(&*self, k);
+                        note_gate(&mut self.unified.debug, c, GATE_CAPACITY);
+                    }
                     break;
                 }
                 cutoff = Some(i);
@@ -1202,6 +1564,7 @@ impl World {
                 .as_ref()
                 .is_some_and(|trace| trace.watches_reproduction(self.tick, a.id));
             if cutoff.is_some() && !watched {
+                note_gate(&mut self.unified.debug, class, GATE_CAPACITY);
                 continue;
             }
             let e = self.resources.energy_balance(a.reserve).unwrap_or(0.);
@@ -1297,15 +1660,36 @@ impl World {
             self.diagnostics.phase24_repro_stomach_n_total += stomach_n_now;
             // Local food is counted by actual plant accounts, not global plant count.
             let r2 = h.reproduction_food_radius * h.reproduction_food_radius;
-            for plant in &self.plants.items {
-                let dx = plant.x - a.x;
-                let dy = plant.y - a.y;
-                if dx * dx + dy * dy <= r2 {
-                    self.diagnostics.phase24_repro_local_plant_count_total += 1;
-                    self.diagnostics.phase24_repro_local_plant_n_total +=
-                        self.resources.nutrient_balance(plant.body).unwrap_or(0.);
-                    self.diagnostics.phase24_repro_local_plant_e_total +=
-                        self.resources.energy_balance(plant.reserve).unwrap_or(0.);
+            if g.wrap {
+                // Issue #87 stage 1: the same sums from the plant grid (nearby cells only);
+                // scanning every plant with the seam-aware distance is several times slower.
+                let (plants, resources, d) = (&self.plants, &self.resources, &mut self.diagnostics);
+                self.plant_grid.for_each_within(
+                    plants,
+                    a.x,
+                    a.y,
+                    h.reproduction_food_radius,
+                    |j| {
+                        let plant = &plants.items[j];
+                        d.phase24_repro_local_plant_count_total += 1;
+                        d.phase24_repro_local_plant_n_total +=
+                            resources.nutrient_balance(plant.body).unwrap_or(0.);
+                        d.phase24_repro_local_plant_e_total +=
+                            resources.energy_balance(plant.reserve).unwrap_or(0.);
+                    },
+                );
+            } else {
+                // Without wrap: exactly the loop as before (plain differences, every plant).
+                for plant in &self.plants.items {
+                    let dx = plant.x - a.x;
+                    let dy = plant.y - a.y;
+                    if dx * dx + dy * dy <= r2 {
+                        self.diagnostics.phase24_repro_local_plant_count_total += 1;
+                        self.diagnostics.phase24_repro_local_plant_n_total +=
+                            self.resources.nutrient_balance(plant.body).unwrap_or(0.);
+                        self.diagnostics.phase24_repro_local_plant_e_total +=
+                            self.resources.energy_balance(plant.reserve).unwrap_or(0.);
+                    }
                 }
             }
             let energy_bad = e < emax * h.reproduction_min_energy_fraction;
@@ -1327,20 +1711,28 @@ impl World {
             }
             if a.age < h.reproduction_min_age {
                 self.diagnostics.phase20_repro_age_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_AGE);
                 continue;
             }
             if a.reproduction_cooldown > 0 {
                 self.diagnostics.phase20_repro_cooldown_blocked += 1;
+                note_gate(
+                    &mut self.unified.debug,
+                    class,
+                    super::unified::GATE_COOLDOWN,
+                );
                 continue;
             }
             if a.hp < a.genes.adult_max_hp * h.reproduction_min_hp_fraction {
                 self.diagnostics.phase20_repro_hp_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_HP);
                 continue;
             }
             let energy_max = a.genes.adult_max_hp as f64 * h.max_energy_per_hp;
             let energy = self.resources.energy_balance(a.reserve).unwrap_or(0.);
             if energy < energy_max * h.reproduction_min_energy_fraction {
                 self.diagnostics.phase20_repro_energy_gate_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_ENERGY);
                 continue;
             }
             if h.satiety_reproduction_enabled
@@ -1348,6 +1740,7 @@ impl World {
             {
                 self.diagnostics.herbivore_reproduction_satiety_blocked += 1;
                 self.diagnostics.phase20_repro_satiety_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_SATIETY);
                 continue;
             }
             if h.resource_dependent_reproduction {
@@ -1358,6 +1751,10 @@ impl World {
                     h.reproduction_food_radius,
                 );
                 let chance = (local_plants as f32 / h.reproduction_food_target as f32).min(1.);
+                if let Some(c) = class {
+                    self.unified.debug.repro_food_chance[c] += f64::from(chance);
+                    self.unified.debug.repro_food_draws[c] += 1;
+                }
                 let failed = self.rng.unit() >= chance;
                 if watched {
                     self.health_trace.as_mut().unwrap().record_reproduction(
@@ -1374,6 +1771,7 @@ impl World {
                     }
                     self.diagnostics.herbivore_reproduction_food_blocked += 1;
                     self.diagnostics.phase20_repro_food_blocked += 1;
+                    note_gate(&mut self.unified.debug, class, super::unified::GATE_FOOD);
                     continue;
                 }
             }
@@ -1383,18 +1781,30 @@ impl World {
             if body_n < h.offspring_body_nutrients {
                 self.diagnostics.herbivore_reproduction_resource_blocked += 1;
                 self.diagnostics.phase20_repro_body_n_blocked += 1;
+                note_gate(&mut self.unified.debug, class, super::unified::GATE_BODY_N);
                 continue;
             }
             if reserve_n < h.offspring_reserve_nutrients {
                 self.diagnostics.herbivore_reproduction_resource_blocked += 1;
                 self.diagnostics.phase20_repro_reserve_n_blocked += 1;
+                note_gate(
+                    &mut self.unified.debug,
+                    class,
+                    super::unified::GATE_RESERVE_N,
+                );
                 continue;
             }
             if energy < h.offspring_energy + h.reproduction_work_energy {
                 self.diagnostics.herbivore_reproduction_resource_blocked += 1;
                 self.diagnostics.phase20_repro_transfer_e_blocked += 1;
+                note_gate(
+                    &mut self.unified.debug,
+                    class,
+                    super::unified::GATE_TRANSFER_E,
+                );
                 continue;
             }
+            note_gate(&mut self.unified.debug, class, super::unified::GATE_BORN);
             let parent_id = self.animals.items[i].id;
             let (px, py, genes, body_src, reserve_src, max_age) = {
                 let a = &self.animals.items[i];
@@ -1504,8 +1914,7 @@ impl World {
                 typed_resistance,
             };
             let angle = self.rng.unit() * std::f32::consts::TAU;
-            let x = (px + angle.cos() * 6.).clamp(0., self.config.world.width);
-            let y = (py + angle.sin() * 6.).clamp(0., self.config.world.height);
+            let (x, y) = g.place(px + angle.cos() * 6., py + angle.sin() * 6.);
             let child_body = self
                 .resources
                 .open(0., 0.)
@@ -1551,6 +1960,11 @@ impl World {
                 before_work,
                 -h.offspring_energy,
             );
+            self.unified_note_cost(
+                parent_id,
+                super::unified::COST_OFFSPRING,
+                h.offspring_energy,
+            );
             self.ledger
                 .dissipate_heat(&mut self.resources, reserve_src, h.reproduction_work_energy)
                 .map_err(|e| format!("reproduction work: {e:?}"))?;
@@ -1560,6 +1974,11 @@ impl World {
                 before_work,
                 self.resources.energy_balance(reserve_src).unwrap_or(0.),
                 -h.reproduction_work_energy,
+            );
+            self.unified_note_cost(
+                parent_id,
+                super::unified::COST_WORK,
+                h.reproduction_work_energy,
             );
             self.animals.items[i].reproduction_cooldown = h.reproduction_cooldown_ticks;
             let id = self.entities.spawn()?;
@@ -1573,8 +1992,10 @@ impl World {
             // Opt-in: the offspring is born as a carnivore with the herbivore child's
             // resources and inherited body color (Issue 11, simple version), or, with the diet
             // value acting (Issue #78), when its value is at least 0.5.
+            // Issue #85 (opt-in): with one body, every child keeps the herbivore body.
+            let unified_body = self.unified_settings().is_some();
             let to_carnivore = match child_diet {
-                Some(value) if diet_effects => value >= 0.5,
+                Some(value) if diet_effects => value >= 0.5 && !unified_body,
                 _ => {
                     self.config.carnivores.enabled
                         && crate::animals::carnivore::offspring_is_carnivore(
@@ -1650,6 +2071,9 @@ impl World {
                 self.animals.items[i].successful_births += 1;
                 self.carnivore_births += 1;
                 self.defense.carnivores_born_from_herbivores += 1;
+                // Issue #87 stage 0 (observation): where the parent gave birth.
+                let role = self.edge_herbivore_role(parent_id);
+                self.edge_birth(px, py, role);
                 continue;
             }
             if self.config.animal_toxin.enabled {
@@ -1694,7 +2118,24 @@ impl World {
                 }
             }
             self.species_herbivore_birth(self.animals.items.len() - 1, Some(i));
+            // Issue #85 (opt-in, stage 1d b): remember the parent for kin recognition.
+            self.unified_record_birth(id, parent_id);
+            // Issue #91 stage 0 (observation): births by the parent's and the child's class.
+            if let (Some(c), Some(p)) = (child_diet, self.diet_value(parent_id, false)) {
+                use super::unified::why_class;
+                self.unified.debug.births_by_class[why_class(p)][why_class(c)] += 1;
+            }
+            // Issue #93 stage 0b (observation): births by the parent's generation group, and the
+            // newborn's generations at 0.5 or above.
+            if let Some(g) = self.hunter_group(parent_id) {
+                self.unified.debug.hg_births[g] += 1;
+            }
+            // Issue #88 stage 0 (observation).
+            self.unified_mimic_event(parent_id, super::unified::MB_BORN);
             self.diet_record_birth(parent_id, false, id, child_diet, false);
+            // Stage 3 (observation): hunter lineage of the newborn.
+            self.unified_record_hunter_lineage(id, parent_id);
+            self.unified_record_hunter_gen(id, parent_id);
             self.record_energy(
                 id,
                 "birth",
@@ -1739,6 +2180,9 @@ impl World {
             self.births += 1;
             self.diagnostics.herbivore_births += 1;
             self.diagnostics.phase20_repro_success += 1;
+            // Issue #87 stage 0 (observation): where the parent gave birth.
+            let role = self.edge_herbivore_role(parent_id);
+            self.edge_birth(px, py, role);
             self.diagnostics.color_inheritances += 1;
             let changed = color_flags.iter().filter(|&&flag| flag).count() as u64;
             self.diagnostics.color_mutated_channels += changed;

@@ -72,6 +72,137 @@ pub struct DietGeneSettings {
     /// Feeding-gain exponent k: a herbivore gains x (1 - value)^k from plants, a carnivore
     /// x value^k from bites.
     pub efficiency_exponent: f64,
+    /// Issue #85 (opt-in, needs `effects`): one body for all animals. Offspring keep the
+    /// herbivore body whatever their value; animals graze and hunt by their value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unified: Option<UnifiedBodySettings>,
+}
+
+/// Issue #85 (stage 1): one body; the diet value is a gradient of behavior.
+///
+/// An animal that sees a living animal whose diet value is at least `prey_margin` lower
+/// chooses to hunt it with probability equal to its own value (a stateless draw, no ecology
+/// RNG) and keeps chasing it while it stays in sight. Bites use the carnivore bite settings
+/// every `bite_cooldown_ticks` and gain x value^k. Animals treat those at least `prey_margin`
+/// higher as predators. Hunters do not yet take toxin from prey or learn colors (stage 2).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UnifiedBodySettings {
+    pub prey_margin: f64,
+    pub bite_cooldown_ticks: u32,
+    /// Stage 1b: a bite takes this x the hunter's value of HP (half when the prey stands its
+    /// ground). Zero keeps the fixed 5 HP.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub max_bite_damage: f64,
+    /// Stage 1b: every tick an animal spends this x its value of energy (to heat) to keep its
+    /// fangs and muscles. Zero disables.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub attack_upkeep_per_tick: f64,
+    /// Stage 1b: instead of hunting with probability = value, hunt the nearest eligible prey
+    /// only when its expected energy per tick (value^k x (bites x bite energy + kill meal) /
+    /// (approach + bites x cooldown)) beats grazing ((1 - value)^k x plant energy per tick,
+    /// zero when no plant is in sight). A chase in progress continues.
+    #[serde(skip_serializing_if = "is_false")]
+    pub optimal_foraging: bool,
+    /// Stage 1c: any living animal of another species (as the species ranking classifies it)
+    /// may be prey, whatever its diet value (`prey_margin` is not used), and animals flee
+    /// from animals of another species that were hunting at the start of the tick.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_other_species: bool,
+    /// Stage 1d (a, with `prey_other_species`): two animals of the same ranked species are
+    /// still different species when their diet values differ by at least this. Zero: off.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub species_diet_gap: f64,
+    /// Stage 1d (b): any living animal except a parent, a child or a sibling (same parent)
+    /// may be prey (`prey_margin` is not used); animals flee from non-kin animals that were
+    /// hunting at the start of the tick. Not with `prey_other_species`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_non_kin: bool,
+    /// Stage 2: a bite moves the prey's toxin (its own and plant-derived load above the
+    /// carnivore transfer threshold) into the hunter's toxin load, in proportion to the
+    /// nutrients taken; harm follows the herbivore toxin rules. A strong prey counterattacks
+    /// with the herbivore counterattack settings and the hunter gives up the chase.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_toxins: bool,
+    /// Stage 2: the hunter records prey colors in its (single) color memory when poisoned or
+    /// counterattacked and skips prey whose color the memory refuses (herbivore color-learning
+    /// rules). Needs herbivores.color_learning_enabled.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_color_learning: bool,
+    /// Stage 2 (B): prey colors go to a memory of their own instead of the plant-color memory
+    /// (one body, two memories). Toxin harm is shared between the two memories in proportion to
+    /// the load each one tracks; forgetting and the hunger rule are the herbivore settings.
+    /// Needs prey_color_learning.
+    #[serde(skip_serializing_if = "is_false")]
+    pub prey_memory_separate: bool,
+    /// Stage 2 (F1): multiplier on the toxin harm written into the separate prey memory, and
+    /// on its per-color upper limit, as `animal_toxin.carnivore_learning_gain` does for
+    /// carnivores. Counterattack harm is not multiplied (as for carnivores). 0 = not used.
+    /// Needs prey_memory_separate.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub prey_learning_gain: f64,
+    /// H1: a meal from a prey that gave the hunter no toxin is safe evidence for the prey's
+    /// visible color: learned harm for similar colors in the memory that keeps prey colors is
+    /// multiplied by 1 - relief x similarity (the plant rule `relieve_safe_meal`). Makes
+    /// protection weaker when undefended prey share a color. 0 = not used (0..1); needs
+    /// prey_toxins and prey_color_learning.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub prey_safe_meal_relief: f64,
+    /// Issue #89 (opt-in): Ticks a dead animal's body stays where it died as a carcass that
+    /// hunters (diet value 0.3 and above) can eat; 1/`carcass_ticks` of its N and E returns to
+    /// the soil and heat each Tick. 0: bodies return at once, as before.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub carcass_ticks: u32,
+    /// Issue #90 (opt-in): animals whose diet value is at least this set plants aside while
+    /// their reserve fraction is at least `hunt_first_reserve`: they look for prey and
+    /// carcasses (exploring when none is in sight) and go to plants again only when the
+    /// reserve is lower. 0 = not used (0..1).
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hunt_first_diet: f64,
+    /// Issue #90: the reserve fraction (reserve energy over hp_max x max_energy_per_hp, the
+    /// hunger measure of the color memory) below which those animals go to plants (0..1).
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hunt_first_reserve: f64,
+    /// Issue #91 (opt-in): with `prey_non_kin` or `prey_other_species`, an animal fears only
+    /// hunting strangers whose diet value is at least its own, not those below it. Its
+    /// remembered danger comes only from those it fears.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fear_only_stronger: bool,
+    /// Issue #91 (opt-in): while chasing prey, a one-body hunter moves this many times its
+    /// speed (as fleeing prey move `predator_flee_speed_multiplier` times theirs), paying the
+    /// movement energy for the longer step. 0 = not used, otherwise 1..3.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub chase_speed_multiplier: f64,
+    /// Issue #93 (opt-in): an animal with a diet value below this never starts a chase. As
+    /// prey it still flees and fights back. 0 = not used, otherwise up to 1.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub hunt_min_diet: f64,
+}
+
+impl Default for UnifiedBodySettings {
+    fn default() -> Self {
+        Self {
+            prey_margin: 0.3,
+            bite_cooldown_ticks: 20,
+            max_bite_damage: 0.,
+            attack_upkeep_per_tick: 0.,
+            optimal_foraging: false,
+            prey_other_species: false,
+            species_diet_gap: 0.,
+            prey_non_kin: false,
+            prey_toxins: false,
+            prey_color_learning: false,
+            prey_memory_separate: false,
+            prey_learning_gain: 0.,
+            prey_safe_meal_relief: 0.,
+            carcass_ticks: 0,
+            hunt_first_diet: 0.,
+            hunt_first_reserve: 0.,
+            fear_only_stronger: false,
+            chase_speed_multiplier: 0.,
+            hunt_min_diet: 0.,
+        }
+    }
 }
 
 impl Default for DietGeneSettings {
@@ -84,6 +215,7 @@ impl Default for DietGeneSettings {
             mutation_probability: 0.1,
             mutation_scale: 0.1,
             efficiency_exponent: 1.,
+            unified: None,
         }
     }
 }
@@ -121,6 +253,22 @@ pub struct AnimalToxinSettings {
     /// the toxin stays in the herbivore. 0 = always moves (previous behavior).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub plant_toxin_transfer_threshold: f64,
+    /// Issue #88 stage 1 (opt-in, initial condition only): the animals present at the start
+    /// take their body color from their toxic trait (needs `herbivore_toxic_initial_fraction`).
+    /// Offspring colors inherit and mutate as usual. Absent = founder colors do not depend on
+    /// the trait (previous behavior).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trait_founder_colors: Option<TraitFounderColors>,
+}
+
+/// Issue #88 stage 1: founder body colors by toxic trait. Each channel is the given value plus
+/// a uniform offset in [-spread, spread] (clamped to 0..=1), from the stateless color stream.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TraitFounderColors {
+    pub toxic: [f32; 3],
+    pub non_toxic: [f32; 3],
+    pub spread: f32,
 }
 
 impl AnimalToxinSettings {
@@ -134,6 +282,7 @@ impl AnimalToxinSettings {
             && self.herbivore_toxic_initial_fraction.is_none()
             && self.herbivore_toxic_mutation_probability == 0.
             && self.plant_toxin_transfer_threshold == 0.
+            && self.trait_founder_colors.is_none()
     }
 }
 
@@ -190,6 +339,20 @@ pub struct ToxinSettings {
     pub resistance_mutation_probability: f64,
     /// Maximum absolute mutation step, 0..=1.
     pub resistance_mutation_scale: f64,
+    /// Issue #92 (opt-in): an eater keeps more of a toxic plant it eats, the more resistant it is
+    /// to that plant's toxin: its kept fractions (absorbed N, gained E) are multiplied by
+    /// 1 + this x s, at most everything eaten; s = (resistance - `toxic_food_bonus_from`) /
+    /// (1 - `toxic_food_bonus_from`), clamped to 0..1. The extra comes out of what would have
+    /// gone to detritus or heat, so nothing is created. 0 = not used.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub toxic_plant_bonus: f64,
+    /// Issue #92 (opt-in): the same for live prey and carcasses in the one-body world, with s
+    /// weighted by the toxin carried, by type. 0 = not used.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub toxic_meat_bonus: f64,
+    /// Issue #92: the resistance at which the bonus starts (0..1, below 1).
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub toxic_food_bonus_from: f64,
 }
 impl Default for ToxinSettings {
     fn default() -> Self {
@@ -218,6 +381,9 @@ impl Default for ToxinSettings {
             initial_resistance: 0.5,
             resistance_mutation_probability: 0.05,
             resistance_mutation_scale: 0.1,
+            toxic_plant_bonus: 0.,
+            toxic_meat_bonus: 0.,
+            toxic_food_bonus_from: 0.,
         }
     }
 }
@@ -230,6 +396,11 @@ pub struct WorldConfig {
     pub land_rows: u32,
     /// Shared cap across registered plants, herbivores, and carnivores.
     pub max_living_entities: u32,
+    /// Issue #87 stage 1 (opt-in): opposite edges meet (left with right, top with bottom)
+    /// instead of being walls. Not written out when false, so existing configs keep their
+    /// hashes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -608,6 +779,7 @@ impl Default for WorldConfig {
             land_columns: 20,
             land_rows: 20,
             max_living_entities: 5000,
+            wrap: false,
         }
     }
 }
@@ -684,6 +856,31 @@ impl SimulationConfig {
         let w = &self.world;
         if !w.width.is_finite() || w.width <= 0. || !w.height.is_finite() || w.height <= 0. {
             return Err("world dimensions must be finite positive".into());
+        }
+        if w.wrap {
+            // Issue #87: the shortest way between two points must be unique within every
+            // radius the simulation looks across (the diagnostic twice the carnivore vision
+            // and the one-body grid cell of 120 included).
+            let (c, h) = (&self.carnivores, &self.herbivores);
+            let mut reach = [
+                c.vision * 2.,
+                h.vision_max,
+                h.predator_detection_radius,
+                h.reproduction_food_radius,
+                self.plants.seed_dispersal_radius,
+                120.,
+            ]
+            .into_iter()
+            .fold(0f32, f32::max);
+            if let Some(r) = &self.herbivore_risk {
+                reach = reach.max(h.predator_detection_radius * r.flee_until_factor as f32);
+            }
+            if w.width < 2. * reach || w.height < 2. * reach {
+                return Err(format!(
+                    "world.wrap では幅と高さを {} 以上にしてください（見える範囲などの2倍）",
+                    2. * reach
+                ));
+            }
         }
         if w.land_columns == 0
             || w.land_rows == 0
@@ -812,6 +1009,18 @@ impl SimulationConfig {
             || !(0.0..=1.0).contains(&t.multi_type_resistance_upkeep_multiplier)
         {
             return Err("invalid toxin settings".into());
+        }
+        // Issue #92 (opt-in): the toxic food bonus.
+        if ![t.toxic_plant_bonus, t.toxic_meat_bonus]
+            .iter()
+            .all(|b| b.is_finite() && (0.0..=3.0).contains(b))
+            || !(0.0..1.0).contains(&t.toxic_food_bonus_from)
+        {
+            return Err(concat!(
+                "毒のある食べ物の上乗せ（toxic_plant_bonus、toxic_meat_bonus）は0から3、",
+                "始まりの耐性（toxic_food_bonus_from）は0以上1未満で指定してください。"
+            )
+            .into());
         }
         if !t.initial_toxic_plant_fraction.is_finite()
             || !(0.0..=1.0).contains(&t.initial_toxic_plant_fraction)
@@ -1193,6 +1402,61 @@ impl SimulationConfig {
                     "0にしてください。"
                 )
                 .into());
+            }
+            if let Some(u) = &d.unified {
+                if !d.effects
+                    || self.initial_population.carnivores != 0
+                    || !(0.0..=1.0).contains(&u.prey_margin)
+                    || u.prey_margin <= 0.
+                    || u.bite_cooldown_ticks == 0
+                    || !(0.0..=100.0).contains(&u.max_bite_damage)
+                    || !(0.0..=1.0).contains(&u.attack_upkeep_per_tick)
+                    || !(0.0..=1.0).contains(&u.species_diet_gap)
+                    || (u.species_diet_gap > 0. && !u.prey_other_species)
+                    || (u.prey_non_kin && u.prey_other_species)
+                    || (u.prey_color_learning && !self.herbivores.color_learning_enabled)
+                    || (u.prey_memory_separate && !u.prey_color_learning)
+                    || !(0.0..=10000.0).contains(&u.prey_learning_gain)
+                    || (u.prey_learning_gain > 0. && !u.prey_memory_separate)
+                    || !(0.0..=1.0).contains(&u.prey_safe_meal_relief)
+                    || (u.prey_safe_meal_relief > 0. && !(u.prey_toxins && u.prey_color_learning))
+                {
+                    return Err(concat!(
+                        "一つの体（diet_gene.unified）は、食性の遺伝子を効かせ（effects）、",
+                        "肉食の初期配置を0にして使ってください。獲物との食性の値の差（prey_margin）は",
+                        "0より大きく1以下、かむ間隔（bite_cooldown_ticks）は1以上、最大の傷は0〜100、",
+                        "牙のコストは0〜1、種の食性の差は0〜1（prey_other_species と一緒に）で指定し、",
+                        "親族以外を狙う設定と違う種を狙う設定は同時に使わないでください。",
+                        "獲物の色の学習には草食の色学習（herbivores.color_learning_enabled）が必要です。",
+                        "獲物の記憶を分ける設定（prey_memory_separate）には獲物の色の学習（prey_color_learning）が必要です。",
+                        "獲物の学習の強さ（prey_learning_gain）は0から10000で、獲物の記憶を分ける設定（prey_memory_separate）と一緒に使ってください。",
+                        "獲物の安全な食事（prey_safe_meal_relief）は0から1で、被毒（prey_toxins）と獲物の色の学習（prey_color_learning）と一緒に使ってください。"
+                    )
+                    .into());
+                }
+                if u.chase_speed_multiplier != 0.
+                    && !(1.0..=3.0).contains(&u.chase_speed_multiplier)
+                {
+                    return Err(
+                        "追跡中の速さの倍率（chase_speed_multiplier）は0（使わない）か1から3で指定してください。"
+                            .into(),
+                    );
+                }
+                if !(0.0..=1.0).contains(&u.hunt_min_diet) {
+                    return Err(
+                        "狩りを始める食性の値の下限（hunt_min_diet）は0から1で指定してください。"
+                            .into(),
+                    );
+                }
+                if !(0.0..=1.0).contains(&u.hunt_first_diet)
+                    || !(0.0..=1.0).contains(&u.hunt_first_reserve)
+                {
+                    return Err(concat!(
+                        "狩りを優先する食性の値（hunt_first_diet）と、植物に戻る蓄えの割合",
+                        "（hunt_first_reserve）は0から1で指定してください。"
+                    )
+                    .into());
+                }
             }
         }
         Ok(())

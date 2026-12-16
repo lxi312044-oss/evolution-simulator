@@ -460,6 +460,11 @@ impl Simulation {
         serde_json::to_string(&self.world.herbivore_color_snapshot())
             .unwrap_or_else(|_| "[]".into())
     }
+    /// Issue #85 (display): diet value of each herbivore-body animal, in the one-body world
+    /// only (empty array otherwise). Same order as the herbivore snapshots.
+    pub fn animal_diet_snapshot_json(&self) -> String {
+        serde_json::to_string(&self.world.animal_diet_values()).unwrap_or_else(|_| "[]".into())
+    }
     pub fn herbivore_snapshot_json(&self) -> String {
         serde_json::to_string(&self.world.herbivore_snapshot()).unwrap_or_else(|_| "[]".into())
     }
@@ -520,6 +525,11 @@ impl Simulation {
             if let Some(name) = self.world.entity_species_name(id) {
                 object.insert("species".into(), name.into());
             }
+            // Issue #85 (display): diet value of a herbivore-body animal in the one-body world.
+            let animal = object.get("kind").and_then(|k| k.as_str()) == Some("herbivore");
+            if let Some(diet) = self.world.animal_diet_value(id).filter(|_| animal) {
+                object.insert("diet".into(), diet.into());
+            }
         }
         value.to_string()
     }
@@ -527,6 +537,51 @@ impl Simulation {
     /// Issue #66: living species per kind, ranked by count.
     pub fn species_summary_json(&self) -> String {
         self.world.species_summary_json()
+    }
+
+    /// Issue #85 (display): living members of each animal species by diet level
+    /// `{species: [herbivore, omnivore, carnivore]}`, in the one-body world only (else `{}`).
+    pub fn species_diet_levels_json(&self) -> String {
+        serde_json::to_string(&self.world.species_diet_levels()).unwrap_or_else(|_| "{}".into())
+    }
+
+    /// Issue #89 (display): carcasses as [x, y, red, green, blue] (0-255), empty when off.
+    pub fn carcass_snapshot_json(&self) -> String {
+        let items: Vec<[f32; 5]> = self
+            .world
+            .carcasses
+            .items
+            .iter()
+            .map(|c| {
+                let [r, g, b] = c.color.rgb().map(|v| (v * 255.).round());
+                [c.x, c.y, r, g, b]
+            })
+            .collect();
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+    }
+
+    /// Issue #85 (display): the mimicry indicators with this world's predators (carnivores, or
+    /// hunters at diet value 0.3 or above in the one-body world), in the shape of `mimicry_json`.
+    pub fn predator_mimicry_json(&self) -> String {
+        let p = self.world.predator_mimicry();
+        let per = |f: &dyn Fn(usize) -> serde_json::Value| -> serde_json::Value {
+            ["defended", "mimic", "other"]
+                .iter()
+                .enumerate()
+                .map(|(g, name)| (name.to_string(), f(g)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        serde_json::json!({
+            "counts": per(&|g| p.counts[g].into()),
+            "avoided_by_carnivores": per(&|g| p.avoided[g].into()),
+            "attacks_per_1000_individual_ticks": per(&|g| (p.exposure[g] > 0)
+                .then(|| p.attacks[g] as f64 * 1000. / p.exposure[g] as f64)
+                .into()),
+            "mimic_share_of_undefended": p.mimic_share,
+            "predators": p.predators,
+        })
+        .to_string()
     }
 
     /// Issue #72: mimicry indicators (herbivore groups, avoidance and attack rates).

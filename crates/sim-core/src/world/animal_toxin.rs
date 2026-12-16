@@ -169,6 +169,17 @@ fn remove_fraction(stock: &mut f64, fraction: f64) -> f64 {
 }
 
 impl AnimalToxins {
+    /// Issue #89: the toxin an animal made and still holds, per kind (none if it makes none).
+    pub(super) fn herbivore_stock(&self, id: EntityId) -> Option<[f64; TYPES]> {
+        self.herbivores.get(&id).map(|p| p.stock)
+    }
+
+    /// Issue #89: toxin left in a carcass counts as discarded at the death; a hunter that eats
+    /// the carcass takes `dose` of it back into an animal.
+    pub(super) fn take_back_discarded(&mut self, kind: usize, dose: f64) {
+        self.discarded[kind] -= dose;
+    }
+
     pub(super) fn remove_herbivore(&mut self, animal: &Herbivore) {
         self.toxic_trait.remove(&animal.id);
         let production = self.herbivores.remove(&animal.id);
@@ -219,6 +230,29 @@ impl World {
         }
     }
 
+    /// Issue #88 stage 1 (opt-in): the body color of an animal present at the start. With
+    /// `trait_founder_colors` it follows the founder's toxic trait; otherwise the usual color.
+    pub(super) fn founder_body_color(&self, id: EntityId) -> crate::animals::color::BodyColor {
+        let index = u64::from(id.index);
+        match &self.config.animal_toxin.trait_founder_colors {
+            Some(c)
+                if self
+                    .config
+                    .animal_toxin
+                    .herbivore_toxic_initial_fraction
+                    .is_some() =>
+            {
+                let base = if self.herbivore_is_toxic(id) {
+                    c.toxic
+                } else {
+                    c.non_toxic
+                };
+                crate::animals::color::initial_around(self.config.seed, index, base, c.spread)
+            }
+            _ => crate::animals::color::initial(self.config.seed, index),
+        }
+    }
+
     pub(super) fn produce_herbivore_toxins(&mut self) -> Result<(), String> {
         let types = type_count(&self.config.toxin);
         let decay = self.config.animal_toxin.herbivore_toxin_decay_per_tick;
@@ -255,6 +289,12 @@ impl World {
                 .dissipate_heat(&mut self.resources, animal.reserve, cost)
                 .map_err(|e| format!("herbivore toxin production: {e:?}"))?;
             self.animal_toxins.production_energy += cost;
+            // Issue #93 stage 0 (observation): energy spent by diet class.
+            if cost > 0. && super::unified::observing(&self.config) {
+                let value = self.diet_value(animal.id, false).unwrap_or(0.);
+                let class = super::unified::why_class(value);
+                self.unified.debug.cost_by_class[class][super::unified::COST_TOXIN] += cost;
+            }
             for (total, amount) in self.animal_toxins.produced.iter_mut().zip(units) {
                 *total += amount;
             }
@@ -452,6 +492,82 @@ impl World {
             book.transferred_produced[kind] += produced;
             book.transferred_residual[kind] += residual;
         }
+    }
+
+    /// Issue #85 (stage 2): move prey `prey`'s toxin to animal `hunter` (one body) in
+    /// proportion to the body nutrients eaten, into the hunter's own toxin load (kind 0 to
+    /// `toxin_load`, others to `typed_load`), as `transfer_animal_toxin` does for carnivores.
+    /// With `learn`, the dose is recorded with the prey's visible color in the hunter's color
+    /// memory (its own prey memory when `separate`). Returns the total dose.
+    pub(super) fn unified_transfer_toxin(
+        &mut self,
+        prey: usize,
+        hunter: usize,
+        body_n: f64,
+        eaten_n: f64,
+        learn: bool,
+        separate: bool,
+    ) -> f64 {
+        if body_n <= 0. || eaten_n <= 0. {
+            return 0.;
+        }
+        let fraction = (eaten_n / body_n).clamp(0., 1.);
+        let plant_threshold = self.config.animal_toxin.plant_toxin_transfer_threshold;
+        let types = type_count(&self.config.toxin);
+        let color = visible_color(self.animals.items[prey].genes.body_color);
+        let (prey_id, hunter_id) = (self.animals.items[prey].id, self.animals.items[hunter].id);
+        let class = usize::from(!self.herbivore_is_toxic(prey_id));
+        let mut total = 0.;
+        for kind in 0..types {
+            let p = &mut self.animals.items[prey];
+            let stock = if kind == 0 {
+                &mut p.toxin_load
+            } else {
+                &mut p.typed_load[kind]
+            };
+            let before = *stock;
+            let residual = if plant_threshold <= 0. || before >= plant_threshold {
+                remove_fraction(stock, fraction)
+            } else {
+                0.
+            };
+            let after = *stock;
+            if residual > 0. {
+                if let Some(memory) = self.plant_color_learning.get_mut(&prey_id) {
+                    memory.observe_damage(kind, before, after, 0.);
+                }
+                if let Some(memory) = self.unified.prey_memory.get_mut(&prey_id) {
+                    memory.observe_damage(kind, before, after, 0.);
+                }
+            }
+            let produced = self
+                .animal_toxins
+                .herbivores
+                .get_mut(&prey_id)
+                .map_or(0., |p| remove_fraction(&mut p.stock[kind], fraction));
+            let dose = produced + residual;
+            if dose <= 0. {
+                continue;
+            }
+            let h = &mut self.animals.items[hunter];
+            if kind == 0 {
+                h.toxin_load += dose;
+            } else {
+                h.typed_load[kind] += dose;
+            }
+            h.lifetime_toxin_dose += dose;
+            h.lifetime_typed_dose[kind] += dose;
+            if learn {
+                self.unified_prey_memory_mut(hunter_id, separate)
+                    .ingest(color, kind, dose);
+            }
+            self.animal_toxins.transferred_produced[kind] += produced;
+            self.animal_toxins.transferred_residual[kind] += residual;
+            self.unified.debug.dose_split[class][0] += produced;
+            self.unified.debug.dose_split[class][1] += residual;
+            total += dose;
+        }
+        total
     }
 
     pub(super) fn advance_carnivore_toxin(&mut self, index: usize) -> Result<bool, String> {
@@ -777,7 +893,7 @@ impl World {
         let mut closest = None;
         let mut closest_d2 = pred.vision * pred.vision;
         for prey in &self.animals.items {
-            let d2 = (prey.x - pred.x).powi(2) + (prey.y - pred.y).powi(2);
+            let d2 = self.geometry().dist2(pred.x, pred.y, prey.x, prey.y);
             if prey.hp <= 0.
                 || d2 >= pred.vision * pred.vision
                 || self.resources.nutrient_balance(prey.body).unwrap_or(0.) <= 0.
@@ -849,8 +965,9 @@ impl World {
         }
         let target = selected.map(|j| {
             let p = &self.animals.items[j];
+            let (dx, dy) = self.geometry().delta(pred.x, pred.y, p.x, p.y);
             serde_json::json!({"id":trace_id(p.id),"color":visible_color(p.genes.body_color),
-                "distance_before":(p.x-pred.x).hypot(p.y-pred.y)})
+                "distance_before":dx.hypot(dy)})
         });
         Some(
             serde_json::json!({"event":"opportunity","tick":self.tick,"id":trace_id(pred.id),
@@ -1027,6 +1144,45 @@ impl World {
 mod tests {
     use super::*;
     use crate::config::SimulationConfig;
+
+    /// Issue #88 stage 1 (opt-in): founders take their color from their toxic trait; without
+    /// the setting founder colors are the usual ones, and the setting is not serialized.
+    #[test]
+    fn trait_founder_colors_follow_the_toxic_trait() {
+        use crate::config::TraitFounderColors;
+        let make = |colors: Option<TraitFounderColors>| {
+            let mut cfg = SimulationConfig::default();
+            cfg.initial_population.plants = 0;
+            cfg.initial_population.herbivores = 40;
+            cfg.initial_population.carnivores = 0;
+            cfg.animal_toxin.herbivore_toxic_initial_fraction = Some(0.5);
+            cfg.animal_toxin.trait_founder_colors = colors;
+            World::new(cfg).unwrap()
+        };
+        let text = serde_json::to_string(&make(None).config.animal_toxin).unwrap();
+        assert!(!text.contains("trait_founder_colors"));
+        let plain = make(None);
+        for a in &plain.animals.items {
+            let usual = crate::animals::color::initial(plain.config.seed, u64::from(a.id.index));
+            assert_eq!(a.genes.body_color, usual);
+        }
+        let (toxic, non_toxic) = ([0.8, 0.2, 0.1], [0.2, 0.7, 0.6]);
+        let w = make(Some(TraitFounderColors {
+            toxic,
+            non_toxic,
+            spread: 0.05,
+        }));
+        let mut seen = [false; 2];
+        for a in &w.animals.items {
+            let is_toxic = w.herbivore_is_toxic(a.id);
+            seen[usize::from(is_toxic)] = true;
+            let base = if is_toxic { toxic } else { non_toxic };
+            for (v, b) in a.genes.body_color.rgb().iter().zip(base) {
+                assert!((v - b).abs() <= 0.05 + 1e-6, "{v} is not near {b}");
+            }
+        }
+        assert_eq!(seen, [true, true], "both traits among the founders");
+    }
 
     fn world() -> World {
         let mut cfg = SimulationConfig::default();

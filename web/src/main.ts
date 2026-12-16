@@ -33,6 +33,13 @@ import p32_6 from "../../config/phase06232-combined80-evasion.json";
 import p35fixed from "../../config/phase06235-fixed.json";
 import p35ambush from "../../config/phase06235-ambush.json";
 import p35genetic from "../../config/phase06235-genetic.json";
+// Issue #85 (experiment): one body with a diet gradient; candidates U1-U3 of stage 3.
+import unifiedU1 from "../../config/issue85-unified-u1.json";
+import unifiedU2 from "../../config/issue85-unified-u2.json";
+import unifiedU3 from "../../config/issue85-unified-u3.json";
+import standard20261201 from "../../config/standard-20261201.json";
+import standard20261202 from "../../config/standard-20261202.json";
+import standard20261203 from "../../config/standard-20261203.json";
 import "./style.css";
 import { resizeField } from "./field";
 import { creatureShape, drawCreature } from "./sprites";
@@ -42,7 +49,8 @@ import { describeExistingControls, editor } from "./settings";
 const el=(id:string)=>document.getElementById(id)!;
 const status=el("status");
 const canvas=el("world") as HTMLCanvasElement;
-const dev = /^\/dev\/?$/.test(location.pathname);
+// `?mode=dev` also opens the developer view (for a static server without the /dev route).
+const dev = /^\/dev\/?$/.test(location.pathname) || new URLSearchParams(location.search).get("mode") === "dev";
 document.body.dataset.mode = dev ? "dev" : "play";
 el("mode-description").textContent = dev ? "開発版 · 設定と観測" : "プレイ版 · 生態系を観察";
 const map = new EcosystemMap(canvas, el("hit-list") as HTMLSelectElement, el("individual"), render);
@@ -56,7 +64,7 @@ let frameStart = 0;
 let frameCount = 0;
 let renderMs = 0;
 let stepMs = 0;
-let observedPresent = [false, false, false];
+let observedPresent = [false, false, false, false];
 let lineage: unknown[] | null = null;
 let lineageFinished = false;
 let latestLineageSample: unknown = null;
@@ -64,11 +72,29 @@ let stopAt = 0;
 let interval = 100;
 let reference: {config: Config; condition: string} | undefined;
 const playNames: Record<string, string> = {
-  "stage4-standard": "肉食は草食から生まれる（標準）",
+  "standard-20261203": "標準：狩りが成り立つ世界＋耐性で毒を栄養に（2026-12-03）",
+  "standard-20261202": "前の標準：狩りが成り立つ世界（2026-12-02）",
+  "standard-20261201": "以前の標準：一つの体・食性のグラデーション（2026-12-01）",
+  "stage4-standard": "以前の標準：肉食は草食から生まれる（2026-11-19）",
   [defaultWebPreset]: "無毒の緑から始まる世界",
   "standard-toxin": "通常毒",
   "stage4-fixed-candidate": "色を覚える捕食者",
   "stage4-fixed-baseline": "色のある草原",
+  "issue89-cr300": "標準＋死骸（300 Tick 残る、実験）",
+  "issue89-cr1500": "標準＋死骸（1500 Tick 残る、実験）",
+  "issue90-hf50": "標準＋狩り優先（食性0.5以上、実験）",
+  "issue90-hf70": "標準＋狩り優先（食性0.7以上、実験）",
+  "issue90-hf50-cr1500": "標準＋狩り優先（食性0.5以上）＋死骸1500 Tick（実験）",
+  "issue91-fs": "標準＋強い相手だけ怖がる（実験）",
+  "issue91-fs-hf50": "標準＋強い相手だけ怖がる＋狩り優先（食性0.5以上、実験）",
+  "issue91-ch140": "標準＋追跡中は速く（1.4倍、実験）",
+  "issue91-fs-ch140": "標準＋強い相手だけ怖がる＋追跡中は速く（実験）",
+  "issue91-fhc-ch140": "標準＋強い相手だけ怖がる＋狩り優先＋死骸＋追跡中は速く（実験）",
+  "issue92-p50": "標準＋耐性で毒を栄養に（植物だけ、実験）",
+  "issue92-a50": "標準＋耐性で毒を栄養に（植物と獲物、実験）",
+  "issue85-u1": "一つの体 U1：被毒・色の学習（実験）",
+  "issue85-u2": "一つの体 U2：学習400倍（実験）",
+  "issue85-u3": "一つの体 U3：U2＋安全な食事・色の変異（実験）",
 };
 const playNotes: Record<string, string> = {
   [defaultWebPreset]: "最初の植物はすべて無毒の緑色です。種子から生まれる子では、毒性と色が独立に変異します。草食は食べた後の被毒経験から色を学習します。色だけで有毒株を正確に見分けられるとは限りません。",
@@ -76,11 +102,31 @@ const playNotes: Record<string, string> = {
   "stage4-fixed-candidate": "色を手掛かりに餌を選ぶ草食と、被毒経験を覚える肉食を観察します。",
   "stage4-fixed-baseline": "色と毒性が部分的に対応する草原で、草食の餌選びを観察します。",
   "stage4-standard": "肉食は最初はいません。どの動物も食性の値（0＝草食〜1＝肉食）を持ち、子は親の値を少し変えて受け継ぎます。子の値が0.5以上なら肉食、0.5未満なら草食として生まれ、肉食から草食に戻ることもあります。境目に近い個体ほど食べ物から得られる量が減ります。草食は肉食を見た場所をしばらく覚えて十分離れるまで逃げ、空腹で恐れの低い個体ほど危険でも植物へ向かいます。植物の色は子に受け継がれながら少しずつ変わり、ごくまれに毒の有無も変わります。草食には毒を作る個体と作らない個体がいて（子の2%で入れ替わる）、肉食は食べた後の被毒経験から草食の色を覚えて避けます（40×40、Seed 90006）。",
+  "standard-20261203": "2026-12-03 からの標準です（Issue #92）。2026-12-02 の標準（狩りが成り立つ世界：強い相手だけ怖がる・狩り優先・死骸・追跡中は速く）に、耐性で毒を栄養にする仕組みを足しました。毒のある植物を食べたとき、その毒への耐性が0.5より高いほど、ふだん土や熱に回る分を体に入れられます（最大で食べた量の全部まで）。右端の先は左端、下端の先は上端につながっています（40×40、Seed 90006）。",
+  "standard-20261202": "2026-12-02 から 2026-12-03 までの標準です（Issue #91）。2026-12-01 の標準（一つの体 U3・端をつなぐ）に、次の4つを足した世界です。①動物は、自分より食性の値が高い（同じも含む）狩る側だけを怖がります。②食性の値が0.5以上の動物は、蓄えが3割以上あるあいだ植物へ向かわず、獲物か死骸を探します。③動物が死ぬと、狩る側が食べられる死骸（×の印、生前の色）が1500 Tick残ります。④狩る側は獲物を追っているあいだ、逃げる獲物と同じく自分の速さの1.4倍で動きます（そのぶん移動のエネルギーを使います）。右端の先は左端、下端の先は上端につながっています（40×40、Seed 90006）。",
+  "standard-20261201": "2026-12-01 からの標準です（Issue #85 の候補U3を、マップの端をつないだ世界で。Issue #87）。全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます（学習400倍）。毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異は大きめです。右端の先は左端、下端の先は上端につながっています（40×40、Seed 90006）。",
+  "issue89-cr300": "今の標準に、死骸を足した世界です（Issue #89）。動物が死ぬと体がその場に死骸（×の印、生前の色）として残り、300 Tick かけて土に戻ります。食性の値0.3以上の狩る側は死骸を食べられ、死骸の毒が体に入るとその色を覚えて避けます（毒がなければ、その色の危険を下げます）。",
+  "issue89-cr1500": "今の標準に、死骸を足した世界です（Issue #89）。動物が死ぬと体がその場に死骸（×の印、生前の色）として残り、1500 Tick かけて土に戻ります。食性の値0.3以上の狩る側は死骸を食べられ、死骸の毒が体に入るとその色を覚えて避けます（毒がなければ、その色の危険を下げます）。",
+  "issue90-hf50": "今の標準に、狩り優先を足した世界です（Issue #90）。食性の値が0.5以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物を狩るか探し回ります。蓄えが3割を切ると、また植物も食べます。",
+  "issue90-hf70": "今の標準に、狩り優先を足した世界です（Issue #90）。食性の値が0.7以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物を狩るか探し回ります。蓄えが3割を切ると、また植物も食べます。",
+  "issue90-hf50-cr1500": "今の標準に、狩り優先（食性0.5以上）と死骸（1500 Tick）を足した世界です（Issue #90）。食性の値が0.5以上の動物は、蓄えが3割以上あるあいだは植物へ向かわず、獲物か死骸を探します。動物が死ぬと、狩る側が食べられる死骸が1500 Tick残ります。",
+  "issue91-fs": "今の標準で、動物が自分より食性の値が高い（同じも含む）狩る側だけを怖がる世界です（Issue #91）。自分より食性の低い相手が狩りをしていても逃げず、その相手を危険な場所として覚えることもありません。",
+  "issue91-fs-hf50": "「強い相手だけ怖がる」に、狩り優先（食性0.5以上は、蓄えが3割以上あるあいだ植物へ向かわない）を足した世界です（Issue #91）。",
+  "issue91-ch140": "今の標準で、狩る側が獲物を追っているあいだだけ、自分の速さの1.4倍で動く世界です（Issue #91）。逃げる獲物も自分の速さの1.4倍で逃げるので、追いつけるかは速さの遺伝子で決まります。速く動いたぶん、移動のエネルギーも多く使います。",
+  "issue91-fs-ch140": "「強い相手だけ怖がる」に、「追跡中は速く（1.4倍）」を足した世界です（Issue #91）。",
+  "issue91-fhc-ch140": "「強い相手だけ怖がる」「狩り優先（食性0.5以上）」「死骸（1500 Tick）」「追跡中は速く（1.4倍）」をすべて足した世界です（Issue #91）。",
+  "issue92-p50": "今の標準（2026-12-02）に、耐性で毒を栄養にする仕組みを足した世界です（Issue #92）。毒のある植物を食べたとき、その毒への耐性が0.5より高いほど、ふだん土や熱に回る分を体に入れられます（耐性1で最大1.5倍、食べた量まで）。",
+  "issue92-a50": "「耐性で毒を栄養に」を、植物だけでなく、毒を持つ獲物や死骸を食べたときにも効かせた世界です（Issue #92）。",
+  "issue85-u1": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。色の学習の強さは1倍です（Issue #85 段階3の候補U1、40×40、Seed 90006）。",
+  "issue85-u2": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。獲物の色の学習は今の肉食と同じ400倍です（候補U2、40×40、Seed 90006）。",
+  "issue85-u3": "全ての動物が同じ体で、食性の値（0＝草食〜1＝肉食）を受け継ぎます。値が高いほど肉から、低いほど植物から多く得ます。値0.3以上の動物は、親・子・きょうだい以外の動物を狩ることがあります（口と牙の印、0.7以上は角も）。かみついた獲物の毒は狩る側の体に入り、狩る側は獲物の色を、植物とは別の記憶に覚えて避けます。学習400倍に加え、毒のない獲物を食べるとその色の危険を下げ（安全な食事）、体の色の突然変異が大きくなっています（候補U3、40×40、Seed 90006）。",
 };
 const settings = editor(el("settings-groups"), () => el("pending").textContent = "未適用の変更があります");
 el("zoom-in").onclick = () => map.scale(1.25);
 el("zoom-out").onclick = () => map.scale(0.8);
 el("center-map").onclick = () => map.center();
+const follow = el("follow-selected") as HTMLInputElement;
+follow.onchange = () => map.setFollow(follow.checked);
 const buttons=[el("step"),el("step100"),el("step500"),el("step1000"),el("play"),el("reset"),el("apply"),el("compare"),el("export-log"),el("export-config"),el("import-config")] as HTMLButtonElement[];
 type Config = Omit<typeof config, "herbivores"> & {
   herbivores: typeof config.herbivores & { hungry_color_recheck_enabled?: boolean };
@@ -100,6 +146,17 @@ function mergeMissing<T>(defaults: T, source: unknown): T {
   }
   return result as T;
 }
+/** Issue #87: the opposite edges of the world meet (`world.wrap`), chosen with the checkbox. */
+function withWrap(source: Config, wrap: boolean): Config {
+  const next = structuredClone(source);
+  const world = next.world as typeof next.world & { wrap?: boolean };
+  if (wrap) world.wrap = true;
+  else delete world.wrap;
+  return next;
+}
+function wraps(c: Config): boolean {
+  return Boolean((c.world as typeof c.world & { wrap?: boolean }).wrap);
+}
 function normalizeConfig(source: unknown): Config {
   if (source === null || typeof source !== "object" || Array.isArray(source)) {
     throw new Error("設定JSONはオブジェクトである必要があります");
@@ -115,6 +172,76 @@ phase19Configs["stage4-fixed-baseline"] = normalizeConfig(fixedBaseline);
 phase19Configs["stage4-fixed-candidate"] = normalizeConfig(fixedCandidate);
 phase19Configs["stage4-baseline"] = normalizeConfig(stage4Baseline);
 phase19Configs["stage4-standard"] = normalizeConfig(stage4Standard);
+phase19Configs["issue85-u1"] = normalizeConfig(unifiedU1);
+phase19Configs["issue85-u2"] = normalizeConfig(unifiedU2);
+phase19Configs["issue85-u3"] = normalizeConfig(unifiedU3);
+phase19Configs["standard-20261201"] = normalizeConfig(standard20261201);
+phase19Configs["standard-20261202"] = normalizeConfig(standard20261202);
+phase19Configs["standard-20261203"] = normalizeConfig(standard20261203);
+// Issue #89 (experiment): the standard with carcasses that stay 300 or 1500 Ticks.
+for (const ticks of [300, 1500]) {
+  const withCarcass = structuredClone(phase19Configs["standard-20261201"]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  withCarcass.diet_gene.unified.carcass_ticks = ticks;
+  phase19Configs[`issue89-cr${ticks}`] = withCarcass;
+}
+// Issue #90 (experiment): the standard where animals from diet value 0.5 or 0.7 set plants
+// aside while their reserve fraction is 0.3 or more.
+for (const diet of [50, 70]) {
+  const huntFirst = structuredClone(phase19Configs["standard-20261201"]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  huntFirst.diet_gene.unified.hunt_first_diet = diet / 100;
+  huntFirst.diet_gene.unified.hunt_first_reserve = 0.3;
+  phase19Configs[`issue90-hf${diet}`] = huntFirst;
+}
+// Issue #90 stage 3 (experiment): hunt-first from diet value 0.5 with carcasses for 1500 Ticks.
+{
+  const both = structuredClone(phase19Configs["issue90-hf50"]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  both.diet_gene.unified.carcass_ticks = 1500;
+  phase19Configs["issue90-hf50-cr1500"] = both;
+}
+// Issue #91 (experiment): animals fear only hunters at least as high in diet value.
+for (const [name, base] of [
+  ["issue91-fs", "standard-20261201"],
+  ["issue91-fs-hf50", "issue90-hf50"],
+] as const) {
+  const fear = structuredClone(phase19Configs[base]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  fear.diet_gene.unified.fear_only_stronger = true;
+  phase19Configs[name] = fear;
+}
+// Issue #92 (experiment): resistant eaters keep more of toxic food (plants only, or also meat).
+for (const [name, meat] of [
+  ["issue92-p50", false],
+  ["issue92-a50", true],
+] as const) {
+  const food = structuredClone(phase19Configs["standard-20261202"]) as Config & {
+    toxin: Record<string, unknown>;
+  };
+  food.toxin.toxic_plant_bonus = 0.5;
+  if (meat) food.toxin.toxic_meat_bonus = 0.5;
+  food.toxin.toxic_food_bonus_from = 0.5;
+  phase19Configs[name] = food;
+}
+// Issue #91 stage 3 (experiment): hunters move 1.4 times their speed while chasing.
+for (const [name, base, fear, huntFirst] of [
+  ["issue91-ch140", "standard-20261201", false, false],
+  ["issue91-fs-ch140", "standard-20261201", true, false],
+  ["issue91-fhc-ch140", "issue90-hf50-cr1500", true, true],
+] as const) {
+  const chase = structuredClone(phase19Configs[base]) as Config & {
+    diet_gene: { unified: Record<string, unknown> };
+  };
+  chase.diet_gene.unified.chase_speed_multiplier = 1.4;
+  if (fear) chase.diet_gene.unified.fear_only_stronger = true;
+  if (huntFirst) chase.diet_gene.unified.hunt_first_diet = 0.5;
+  phase19Configs[name] = chase;
+}
 phase19Configs["stage4-hungry-recheck"] = normalizeConfig({
   ...stage4Baseline,
   herbivores: { ...stage4Baseline.herbivores, hungry_color_recheck_enabled: true },
@@ -223,8 +350,14 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  if (!Number.isSafeInteger(nextConfig.seed) || nextConfig.seed < 0)
    throw new Error("seedは0以上の安全な整数で指定してください");
  const next=new Simulation(JSON.stringify(nextConfig));
- const stage4 = condition.startsWith("stage4-");
- // The Stage 4 batch did not enable optional soil germination.
+ // The Stage 4 batch did not enable optional soil germination, and neither do the Issue #85
+ // candidates or the 2026-12-01, 2026-12-02 and 2026-12-03 standards (diet_goal runs them
+// without it).
+ const stage4 = condition.startsWith("stage4-") || condition.startsWith("issue85-")
+   || condition.startsWith("issue89-") || condition.startsWith("issue90-")
+   || condition.startsWith("issue91-") || condition.startsWith("issue92-")
+   || condition === "standard-20261201" || condition === "standard-20261202"
+   || condition === "standard-20261203";
 
  const previous = simulation;
  try {
@@ -241,12 +374,16 @@ function installConfig(nextConfig:Config, condition=activeCondition){
  } catch (e) { next.free(); throw e; }
  playing=false; el("play").textContent="再生";
  previous?.free(); simulation=next; activeConfig=nextConfig; activeCondition=condition;
- latestLineageSample=null; lineageFinished=false; populationTrend.length=0; priorTick=-1; mimicryBucket=-1; observedPresent=[false,false,false]; map.reset(); ecology.reset();
+ latestLineageSample=null; lineageFinished=false; populationTrend.length=0; priorTick=-1; mimicryBucket=-1; observedPresent=[false,false,false,false]; map.reset(); ecology.reset();
  if (dev) { resetLog(); settings.load(JSON.parse(simulation.effective_config_json())); }
  el("pending").textContent="編集中の設定は実行中の設定と一致しています";
  el("settings-error").textContent="";
  el("running-config").textContent=`実行中 · Seed ${nextConfig.seed} · 植物毒 ${nextConfig.toxin.enabled ? "ON" : "OFF"}`;
- el("phase19-active").textContent=playNames[condition] ?? condition;
+ // Issue #87: say so when the edges differ from the preset's own setting.
+ const preset = phase19Configs[condition];
+ const edges = preset && wraps(preset) !== wraps(nextConfig)
+   ? (wraps(nextConfig) ? "・端をつなぐ（Issue #87）" : "・端をつながない") : "";
+ el("phase19-active").textContent=(playNames[condition] ?? condition)+edges;
  el("preset-note").textContent=playNotes[condition] ?? "";
  render();
  if(dev) status.textContent=`設定適用完了 — Seed ${nextConfig.seed} / 肉食動物初期 ${nextConfig.initial_population.carnivores} / 持続探索 ${nextConfig.carnivores.persistent_search_enabled}`;
@@ -292,37 +429,54 @@ function render(){
   el("births").textContent=String(simulation.births());
   el("deaths").textContent=String(simulation.deaths());
   }
+  // Issue #85: in the one-body world, animals are counted by diet value
+  // (herbivore < 0.3, omnivore 0.3-0.7, carnivore 0.7 and above); the value decides who hunts.
+  const diets=JSON.parse(simulation.animal_diet_snapshot_json()) as number[];
+  const unified=diets.length>0;
+  const levels=[0,0,0];
+  for(const d of diets)levels[d<0.3?0:d<0.7?1:2]++;
+  const herbivores=unified?levels[0]:simulation.herbivore_count();
+  const omnivores=unified?levels[1]:0;
+  const carnivores=simulation.carnivore_count()+(unified?levels[2]:0);
   el("plants").textContent=String(simulation.plant_count());
-  el("animals").textContent=String(simulation.herbivore_count());
-  el("carnivores").textContent=String(simulation.carnivore_count());
+  el("animals").textContent=String(herbivores);
+  el("omnivores").textContent=unified?String(omnivores):"—";
+  el("carnivores").textContent=String(carnivores);
+  const shapes=JSON.parse(simulation.animal_shape_snapshot_json()) as number[][];
+  diets.forEach((d,i)=>{if(shapes[i])shapes[i]=[...shapes[i],d];});
   const {width,height,land_columns:columns,land_rows:rows}=activeConfig.world;
-  el("field-description").textContent=`${columns} × ${rows} 土地セル / ${width} × ${height}`;
+  el("field-description").textContent=`${columns} × ${rows} 土地セル / ${width} × ${height}`+(wraps(activeConfig)?"・端はつながっています":"");
   map.draw({
     plant: JSON.parse(simulation.plant_color_snapshot_json()),
     herbivore: JSON.parse(simulation.herbivore_color_snapshot_json()),
     carnivore: JSON.parse(simulation.carnivore_snapshot_json()),
   }, simulation.map_entity_ids(), activeConfig.world,
     (index, generation) => simulation.inspect_entity_json(index, generation),
-    JSON.parse(simulation.animal_shape_snapshot_json()));
+    shapes, JSON.parse(simulation.carcass_snapshot_json()) as number[][]);
   renderMs = performance.now() - renderStart;
   const tick = Number(simulation.tick_count());
   if (tick !== priorTick) {
     priorTick = tick;
-    ecology.updateSpecies(simulation.species_summary_json());
+    ecology.updateSpecies(simulation.species_summary_json(), simulation.species_diet_levels_json());
     // Issue #72: mimicry indicators change at the 100-tick census; recompute only then.
     if (Math.floor(tick / 100) !== mimicryBucket) {
       mimicryBucket = Math.floor(tick / 100);
-      drawMimicry(el("mimicry"), simulation.mimicry_json());
+      // Issue #85: in the one-body world the predators are hunters (diet value 0.3 and above).
+      if (diets.length) drawMimicry(el("mimicry"), simulation.predator_mimicry_json(), "狩る側");
+      else drawMimicry(el("mimicry"), simulation.mimicry_json());
     }
-    const counts = [simulation.plant_count(), simulation.herbivore_count(), simulation.carnivore_count()];
+    const counts = [simulation.plant_count(), herbivores, omnivores, carnivores];
     counts.forEach((n, i) => { observedPresent[i] ||= n > 0; });
-    el("extinction").textContent = counts.flatMap((n, i) => !n && observedPresent[i] ? [["植物","草食","肉食"][i] + "がいなくなりました"] : []).join("／");
+    const names = ["植物", "草食", "雑食", "肉食"];
+    el("extinction").textContent = counts.flatMap((n, i) => !n && observedPresent[i] ? [names[i] + "がいなくなりました"] : []).join("／");
     populationTrend.push(counts);
     if (populationTrend.length > 120) populationTrend.shift();
     const trend = el("population-trend") as HTMLCanvasElement;
     const g = trend.getContext("2d")!;
     g.clearRect(0,0,trend.width,trend.height);
-    ["#83d990","#8cc7f0","#f7ad77"].forEach((color,i) => {
+    ["#83d990","#8cc7f0","#c9a3f2","#f7ad77"].forEach((color,i) => {
+      // The omnivore line (purple) is drawn only in the one-body world.
+      if (i === 2 && !unified) return;
       g.strokeStyle=color;g.beginPath();
       const peak=Math.max(1,...populationTrend.map(row=>row[i]));
       populationTrend.forEach((row,j)=>{
@@ -448,24 +602,39 @@ async function main(){
       conditionSelect.add(new Option("URL指定の環境", requested));
   }
   conditionSelect.value = requested && Object.hasOwn(phase19Configs, requested) ? requested : startupWebPreset;
-  conditionSelect.onchange=()=>{
+  // Issue #87: ?wrap=1 or the checkbox makes the opposite edges of the world meet.
+  // The checkbox starts from the preset's own setting (the 2026-12-01 standard wraps);
+  // ?wrap=1 or ?wrap=0 overrides it.
+  const wrapBox = el("wrap-edges") as HTMLInputElement;
+  const wrapParam = new URLSearchParams(location.search).get("wrap");
+  wrapBox.checked = wrapParam === null ? wraps(phase19Configs[conditionSelect.value]) : wrapParam === "1";
+  // Install the chosen preset with the checkbox as it is.
+  const applyPreset=()=>{
     try{
-      const next=structuredClone(phase19Configs[conditionSelect.value]);
+      const next=withWrap(phase19Configs[conditionSelect.value], wrapBox.checked);
       installConfig(next,conditionSelect.value);
       baseline=structuredClone(next);
       showConfigInControls(next);
       const url = new URL(location.href);
       url.searchParams.set("preset",conditionSelect.value);
+      if (wrapBox.checked === wraps(phase19Configs[conditionSelect.value])) url.searchParams.delete("wrap");
+      else url.searchParams.set("wrap", wrapBox.checked ? "1" : "0");
       history.replaceState(null,"",url);
       updateLinks();
     }catch(e){status.textContent=`条件変更エラー: ${String(e)}`;}
+  };
+  // A new preset starts from its own setting for the edges; the checkbox changes only that.
+  conditionSelect.onchange=()=>{
+    wrapBox.checked = wraps(phase19Configs[conditionSelect.value]);
+    applyPreset();
   };
   // 起動時はDOMのフォーム値を読まない。Firefoxのフォーム復元や空欄の影響を受けず、
   // バッチと同じ検証用JSONを直接Rust/WASMへ渡す。
   const updateLinks = () => {
     for (const mode of ["play", "dev"]) (el(mode+"-link") as HTMLAnchorElement).href = "/" + mode + location.search;
   };
-  baseline = structuredClone(phase19Configs[conditionSelect.value]);
+  wrapBox.onchange = applyPreset;
+  baseline = withWrap(phase19Configs[conditionSelect.value], wrapBox.checked);
   installConfig(baseline, conditionSelect.value);
   showConfigInControls(baseline);
   updateLinks();
@@ -547,6 +716,7 @@ async function main(){
     toxic: ["herbivore", [60, 2.5, 0.95, 0.5], [0.3, 0.75, 0.4]],
     fast: ["herbivore", [60, 4.5, 0.2, 0.5], [0.3, 0.75, 0.4]],
     shell: ["herbivore", [60, 2.5, 0.2, 0.65], [0.3, 0.75, 0.4]],
+    omnivore: ["herbivore", [60, 2.5, 0.2, 0.5, 0.5], [0.3, 0.75, 0.4]],
   };
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>("canvas[data-legend]")) {
     const [kind, traits, rgb] = samples[canvas.dataset.legend!];

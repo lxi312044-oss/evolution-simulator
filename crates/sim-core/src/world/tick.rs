@@ -37,12 +37,30 @@ impl World {
             for row in 0..rows {
                 for col in 0..cols {
                     let i = row * cols + col;
-                    let neighbors = [
-                        (col > 0).then(|| i - 1),
-                        (col + 1 < cols).then(|| i + 1),
-                        (row > 0).then(|| i - cols),
-                        (row + 1 < rows).then(|| i + cols),
-                    ];
+                    // Issue #87 stage 1: with `world.wrap` the cells across a seam are
+                    // neighbours too (each once, when the grid is wide enough).
+                    let neighbors = if self.config.world.wrap {
+                        let left = row * cols + (col + cols - 1) % cols;
+                        let right = row * cols + (col + 1) % cols;
+                        let up = ((row + rows - 1) % rows) * cols + col;
+                        let down = ((row + 1) % rows) * cols + col;
+                        let all = [left, right, up, down];
+                        let mut n = [None; 4];
+                        // Small grids: drop repeats and the cell itself.
+                        for (k, &cell) in all.iter().enumerate() {
+                            if cell != i && !all[..k].contains(&cell) {
+                                n[k] = Some(cell);
+                            }
+                        }
+                        n
+                    } else {
+                        [
+                            (col > 0).then(|| i - 1),
+                            (col + 1 < cols).then(|| i + 1),
+                            (row > 0).then(|| i - cols),
+                            (row + 1 < rows).then(|| i + cols),
+                        ]
+                    };
                     let destinations: Vec<usize> = neighbors.into_iter().flatten().collect();
                     if destinations.is_empty() {
                         continue;
@@ -221,11 +239,23 @@ impl World {
             }
             let angle = self.rng.unit() * std::f32::consts::TAU;
             let radius = self.rng.unit().sqrt() * p.seed_dispersal_radius;
-            let x = (parent.x + angle.cos() * radius).clamp(0., self.config.world.width);
-            let y = (parent.y + angle.sin() * radius).clamp(0., self.config.world.height);
+            let (ux, uy) = (
+                parent.x + angle.cos() * radius,
+                parent.y + angle.sin() * radius,
+            );
+            // Issue #87 stage 1: around the seams when the edges meet (`world.wrap`).
+            let geo = self.geometry();
+            let (x, y) = geo.place(ux, uy);
+            // Issue #87 stage 0 (observation): seeds put on the wall.
+            if !geo.wrap && (x != ux || y != uy) {
+                self.edge.seeds_on_wall += 1;
+            }
             offspring.push((i, x, y));
         }
         for (i, x, y) in offspring {
+            // Issue #87 stage 0 (observation): where the new plant is placed.
+            let (width, height) = (self.config.world.width, self.config.world.height);
+            self.edge.plant_birth(width, height, x, y);
             let parent_reserve = self.plants.items[i].reserve;
             if self.plants.items[i].produces_toxin {
                 self.diagnostics.toxic_seed_success += 1;
@@ -368,6 +398,9 @@ impl World {
                     let row = cell / self.land.columns as usize;
                     let x = (col as f32 + 0.5) * self.config.world.width / self.land.columns as f32;
                     let y = (row as f32 + 0.5) * self.config.world.height / self.land.rows as f32;
+                    // Issue #87 stage 0 (observation): where the new plant is placed.
+                    let (width, height) = (self.config.world.width, self.config.world.height);
+                    self.edge.plant_birth(width, height, x, y);
                     let id = self.entities.spawn()?;
                     let body = self
                         .resources

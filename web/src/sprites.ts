@@ -116,17 +116,21 @@ export interface CreatureShape {
  /** 0..1 speed (wider body, longer legs). */ speed: number;
  /** 0..3 back spikes from the strongest toxin production ability. */ spikes: number;
  /** Thick pale rim when toxin resistance >= 0.6. */ shell: boolean;
+ /** Issue #85 (one-body world): 0 herbivore, 1 mouth and fangs (diet 0.3-0.7), 2 also horns (0.7+). */ fangs: number;
 }
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 /** `traits` is one row of `animal_shape_snapshot_json`: [max HP, speed, toxin ability, resistance]. */
 export function creatureShape(kind: AnimalKind, traits?: readonly number[]): CreatureShape {
- if (!traits) return { size: kind === "carnivore" ? 1 : 0.5, speed: 0.5, spikes: 0, shell: false };
+ if (!traits) return { size: kind === "carnivore" ? 1 : 0.5, speed: 0.5, spikes: 0, shell: false, fangs: 0 };
  const [hp, speed, ability, resistance] = traits;
+ const diet = traits.length > 4 ? traits[4] : undefined;
  return {
   size: kind === "carnivore" ? 1 : clamp01((hp - 45) / 30),
   speed: kind === "carnivore" ? clamp01((speed - 4) / 3) : clamp01((speed - 1) / 3.5),
   spikes: ability < 0.35 ? 0 : ability < 0.6 ? 1 : ability < 0.85 ? 2 : 3,
   shell: resistance >= 0.6,
+  // A fifth value is the diet value, given only in the one-body world (Issue #85).
+  fangs: kind === "carnivore" || diet === undefined || diet < 0.3 ? 0 : diet < 0.7 ? 1 : 2,
  };
 }
 const mixRgb = (rgb: readonly number[], to: number, t: number) => toHex(rgb.map(v => v * 255 * (1 - t) + to * t));
@@ -164,7 +168,7 @@ export function creaturePixels(kind: AnimalKind, shape: CreatureShape): string[]
  if (legs >= 2) { g[Math.min(15, bottom + legs)][lx - 1] = "o"; g[Math.min(15, bottom + legs)][rxp + 1] = "o"; }
  const d = Math.max(2, Math.round(rx * 0.38));
  const left = 8 - d, right = 7 + d, ey = Math.round(cy - ry * 0.2);
- if (kind === "carnivore") {
+ if (kind === "carnivore" || shape.fangs === 2) {
   // Horns: pointed tips on both upper sides change the silhouette.
   for (const [x, dir] of [[Math.round(cx - rx * 0.62) - 1, -1], [Math.round(cx + rx * 0.62), 1]] as const) {
    const t = top(x); if (t - 1 >= 0) g[t - 1][x] = "o"; if (t - 2 >= 0 && x + dir >= 0 && x + dir < 16) g[t - 2][x + dir] = "o";
@@ -177,7 +181,13 @@ export function creaturePixels(kind: AnimalKind, shape: CreatureShape): string[]
  } else {
   g[ey][left] = "e"; g[ey + 1][left] = "e"; g[ey][right] = "e"; g[ey + 1][right] = "e";
   const my = Math.min(bottom - 1, ey + 3);
-  g[my][7] = "o"; g[my][8] = "o";
+  if (shape.fangs === 1) {
+   // Issue #85: an omnivore (diet 0.3-0.7) gets a wide mouth and two fangs, no horns.
+   for (let x = left + 1; x <= right - 1; x++) g[my][x] = "e";
+   if (my + 1 <= bottom - 1) { g[my + 1][left + 1] = "w"; g[my + 1][right - 1] = "w"; }
+  } else {
+   g[my][7] = "o"; g[my][8] = "o";
+  }
  }
  return g;
 }
@@ -186,7 +196,7 @@ const creatureCache = new Map<string, HTMLCanvasElement>();
 export function creatureSprite(kind: AnimalKind, color: BodyRGB, shape: CreatureShape): HTMLCanvasElement {
  const bodyColor = quantize(color, 31);
  const rgb = bodyColor.map(v => Math.max(0, Math.min(255, Math.round(v * 255))));
- const key = [kind, rgb.join(","), Math.round(shape.size * 3), Math.round(shape.speed * 2), shape.spikes, shape.shell ? 1 : 0].join(":");
+ const key = [kind, rgb.join(","), Math.round(shape.size * 3), Math.round(shape.speed * 2), shape.spikes, shape.shell ? 1 : 0, shape.fangs].join(":");
  const cached = creatureCache.get(key);
  if (cached) { creatureCache.delete(key); creatureCache.set(key, cached); return cached; }
  const c = document.createElement("canvas"); c.width = 16; c.height = 16;

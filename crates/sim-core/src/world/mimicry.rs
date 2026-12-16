@@ -84,14 +84,14 @@ impl World {
         super::animal_toxin::visible_color(self.animals.items[index].genes.body_color)
     }
 
-    fn defended_colors(&self) -> Vec<u32> {
+    pub(super) fn defended_colors(&self) -> Vec<u32> {
         (0..self.animals.items.len())
             .filter(|&i| self.herbivore_toxin_stock(self.animals.items[i].id) >= DEFENDED_STOCK)
             .map(|i| self.herbivore_visible_color(i))
             .collect()
     }
 
-    fn mimicry_groups(&self, defended: &[u32]) -> Vec<usize> {
+    pub(super) fn mimicry_groups(&self, defended: &[u32]) -> Vec<usize> {
         (0..self.animals.items.len())
             .map(|i| {
                 group(
@@ -115,7 +115,7 @@ impl World {
         let near = self
             .carnivores
             .iter()
-            .any(|c| (c.x - a.x).powi(2) + (c.y - a.y).powi(2) < vision * vision);
+            .any(|c| self.geometry().dist2(a.x, a.y, c.x, c.y) < vision * vision);
         usize::from(juvenile) | (usize::from(low) << 1) | (usize::from(near) << 2)
     }
 
@@ -139,6 +139,19 @@ impl World {
                 .collect();
         }
         self.mimicry.defended_colors = defended;
+        // Issue #88 stage 0 (observation): the one-body groups by toxic trait and color.
+        self.unified_mimic_census();
+    }
+
+    /// Issue #85 (observation): group of animal `id` at the last census (only kept while the
+    /// choice-scene observation is on).
+    pub(super) fn mimicry_census_group(&self, id: crate::entity::EntityId) -> Option<usize> {
+        self.mimicry.census_groups.get(&id).map(|&g| usize::from(g))
+    }
+
+    /// Issue #85 (observation): carnivore choice scenes and color skips per group.
+    pub(super) fn mimicry_choice_counts(&self) -> ([u64; 3], [u64; 3]) {
+        (self.mimicry.choice_first, self.mimicry.choice_skipped)
     }
 
     /// Issue #76 (revised M1): turn on the choice-scene observation. Observation only.
@@ -159,7 +172,7 @@ impl World {
         let mut nearest: Option<(f32, usize, u8)> = None;
         let mut seen = [false; 3];
         for (j, h) in self.animals.items.iter().enumerate() {
-            let d = (h.x - x).powi(2) + (h.y - y).powi(2);
+            let d = self.geometry().dist2(x, y, h.x, h.y);
             if d >= vision2 {
                 continue;
             }
