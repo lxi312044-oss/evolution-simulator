@@ -259,6 +259,10 @@ pub struct AnimalToxinSettings {
     /// the trait (previous behavior).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trait_founder_colors: Option<TraitFounderColors>,
+    /// Issue #88 stage 7 (opt-in): energy spent per unit of animal toxin synthesized by
+    /// herbivore-body animals. Absent = 1.0 (previous behavior).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub herbivore_toxin_energy_per_unit: Option<f64>,
 }
 
 /// Issue #88 stage 1: founder body colors by toxic trait. Each channel is the given value plus
@@ -283,6 +287,7 @@ impl AnimalToxinSettings {
             && self.herbivore_toxic_mutation_probability == 0.
             && self.plant_toxin_transfer_threshold == 0.
             && self.trait_founder_colors.is_none()
+            && self.herbivore_toxin_energy_per_unit.is_none()
     }
 }
 
@@ -950,6 +955,16 @@ impl SimulationConfig {
             .is_some_and(|value| !value.is_finite() || value < 0.)
         {
             return Err("invalid carnivore toxin damage coefficient".into());
+        }
+        if self
+            .animal_toxin
+            .herbivore_toxin_energy_per_unit
+            .is_some_and(|value| !value.is_finite() || !(0.0..=1000.0).contains(&value))
+        {
+            return Err(
+                "animal_toxin.herbivore_toxin_energy_per_unit は0以上1000以下で指定してください"
+                    .into(),
+            );
         }
         let t = &self.toxin;
         if t.experimental_inherited_plant_colors && t.experimental_plant_toxicity_colors {

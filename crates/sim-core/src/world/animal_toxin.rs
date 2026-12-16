@@ -127,12 +127,21 @@ impl Production {
     }
 
     fn generate(&mut self, types: usize, available_e: f64) -> [f64; TYPES] {
+        self.generate_with_cost(types, available_e, ENERGY_PER_UNIT)
+    }
+
+    fn generate_with_cost(
+        &mut self,
+        types: usize,
+        available_e: f64,
+        energy_per_unit: f64,
+    ) -> [f64; TYPES] {
         let mut units = [0.; TYPES];
         for (kind, unit) in units.iter_mut().enumerate().take(types) {
             *unit = (RATE * self.ability[kind]).min((CAPACITY - self.stock[kind]).max(0.));
         }
-        let cost = units.iter().sum::<f64>() * ENERGY_PER_UNIT;
-        let scale = if cost > available_e {
+        let cost = units.iter().sum::<f64>() * energy_per_unit;
+        let scale = if cost > available_e && cost > 0. {
             available_e / cost
         } else {
             1.
@@ -256,6 +265,11 @@ impl World {
     pub(super) fn produce_herbivore_toxins(&mut self) -> Result<(), String> {
         let types = type_count(&self.config.toxin);
         let decay = self.config.animal_toxin.herbivore_toxin_decay_per_tick;
+        let energy_per_unit = self
+            .config
+            .animal_toxin
+            .herbivore_toxin_energy_per_unit
+            .unwrap_or(ENERGY_PER_UNIT);
         let mut decayed = [0.; TYPES];
         for animal in &self.animals.items {
             if animal.hp <= 0. || animal.age >= animal.max_age {
@@ -280,11 +294,11 @@ impl World {
                 .ok_or("missing animal reserve")?;
             // Issue #76 (opt-in): non-toxic herbivores make nothing and pay nothing.
             let units = if toxic {
-                production.generate(types, available)
+                production.generate_with_cost(types, available, energy_per_unit)
             } else {
                 [0.; TYPES]
             };
-            let cost = (units.iter().sum::<f64>() * ENERGY_PER_UNIT).min(available);
+            let cost = (units.iter().sum::<f64>() * energy_per_unit).min(available);
             self.ledger
                 .dissipate_heat(&mut self.resources, animal.reserve, cost)
                 .map_err(|e| format!("herbivore toxin production: {e:?}"))?;
@@ -1420,6 +1434,33 @@ mod tests {
         w.advance_carnivore_toxin(0).unwrap();
         assert!(!w.carnivore_allows_color(id, red, 60.));
         assert!(!w.carnivore_allows_color(id, blue, 60.));
+    }
+
+    #[test]
+    fn herbivore_toxin_energy_per_unit_scales_cost_and_conserves_energy() {
+        let mut w = world();
+        w.config.animal_toxin.herbivore_toxin_energy_per_unit = Some(10.);
+        w.config.validate().unwrap();
+        let before_e = w
+            .resources
+            .energy_balance(w.animals.items[0].reserve)
+            .unwrap();
+        w.produce_herbivore_toxins().unwrap();
+        let after_e = w
+            .resources
+            .energy_balance(w.animals.items[0].reserve)
+            .unwrap();
+        let produced: f64 = w.animal_toxins.produced.iter().sum();
+        assert!(produced > 0.);
+        close(before_e - after_e, produced * 10.);
+        close(w.animal_toxins.production_energy, produced * 10.);
+        w.baseline
+            .check(&w.resources, &w.ledger, 1e-3, 1e-9)
+            .unwrap();
+
+        let mut bad = w.config.clone();
+        bad.animal_toxin.herbivore_toxin_energy_per_unit = Some(-1.);
+        assert!(bad.validate().is_err());
     }
 }
 

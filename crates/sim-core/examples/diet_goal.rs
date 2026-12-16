@@ -39,6 +39,8 @@
 //! and a blue-green one without it; TF<n> offspring flip the toxic trait with probability n/1000.
 //! Issue #88 stage 5: IA<n> / IP<n> start with n animals / n plants; IS<n> n soil nutrients per
 //! land cell at the start.
+//! Issue #88 stage 6: IC40 founder colors by toxic trait at RGB distance ~0.40 (initial condition only).
+//! Issue #88 stage 7: TC<n> herbivore toxin synthesis energy cost n per unit (opt-in).
 //! A run that fails (for example a conservation check) prints the error to stderr and exits 2.
 use sim_core::{
     config::{DietGeneSettings, HerbivoreRiskSettings, TraitFounderColors, UnifiedBodySettings},
@@ -137,11 +139,25 @@ fn config_for(arm: &str) -> SimulationConfig {
                     spread: 0.05,
                 });
             }
+            // Issue #88 stage 6: IC40 founder colors by toxic trait at RGB distance ~0.404
+            // along the IC red->blue-green axis (initial condition only).
+            "IC40" => {
+                c.animal_toxin.trait_founder_colors = Some(TraitFounderColors {
+                    toxic: [0.80, 0.19, 0.13],
+                    non_toxic: [0.56, 0.42, 0.36],
+                    spread: 0.05,
+                });
+            }
             // Issue #88 stage 1: TF<n> offspring take the opposite toxic trait with probability
             // n/1000.
             t if t.len() > 2 && &t[..2] == "TF" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
                 c.animal_toxin.herbivore_toxic_mutation_probability =
                     f64::from(t[2..].parse::<u32>().unwrap()) / 1000.;
+            }
+            // Issue #88 stage 7: TC<n> herbivore toxin energy cost n per unit (opt-in).
+            t if t.len() > 2 && &t[..2] == "TC" && t[2..].bytes().all(|b| b.is_ascii_digit()) => {
+                c.animal_toxin.herbivore_toxin_energy_per_unit =
+                    Some(f64::from(t[2..].parse::<u32>().unwrap()));
             }
             // Issue #88 stage 5: IA<n> n animals at the start, IP<n> n plants at the start, IS<n>
             // n soil nutrients per land cell at the start (initial conditions only).
